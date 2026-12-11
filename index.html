@@ -7159,7 +7159,7 @@ function renderMedScore(){
     chk('labileINR','服用 warfarin 且 INR 不穩定')+`</div>`);
   el.innerHTML=cards.join('')+`<div class="foot" style="text-align:left;padding:0 4px;">📚 依據：Goff DC 2013 ACC/AHA、Lindström & Tuomilehto 2003 FINDRISC、Inker 2021 CKD-EPI、Sterling 2006 FIB-4、Bedogni 2006 FLI、NCEP ATP III、Simental-Mendía 2008 TyG、Lloyd-Jones 2022 AHA Life’s Essential 8、Lip 2010 CHA₂DS₂-VASc、Pisters 2010 HAS-BLED、Koh 2001 OSTA、Angulo 2007 NAFLD Fibrosis Score、Wai 2003 APRI、Woolcott & Bergman 2018 RFM、Nathan 2008 ADAG（eAG）、Payne 1973 校正鈣。此頁為衛教參考、非醫療診斷；請以醫師判讀為準。</div>`;
 }
-const APP_VERSION='2026.12.11-search';
+const APP_VERSION='2026.12.11-search2';
 // 最簡易的雲端備份：叫出手機原生「分享」面板，讓使用者直接「儲存到雲端硬碟」（免任何設定、免 OAuth）；
 // 不支援分享（多為桌機）時自動退回下載檔案。本機資料照常保留，單機＋雲端共存。
 async function shareOrDownloadBackup(){
@@ -7839,7 +7839,7 @@ const SRCH_CATS=[
   {k:'lab',icon:'🧪',label:'檢驗'},{k:'med',icon:'💊',label:'用藥'},{k:'sur',icon:'🔧',label:'手術'},
   {k:'dx',icon:'🩺',label:'病史'},{k:'scr',icon:'🎗️',label:'篩檢'},{k:'rpt',icon:'🩻',label:'影像病理'}];
 const SRCH_MEDCLS={statin:'降血脂 膽固醇 statin',bp:'降血壓 高血壓',dm:'降血糖 糖尿病 胰島素',antithrombotic:'抗凝血 抗血小板 阿斯匹靈 血栓',uricLowering:'降尿酸 痛風'};
-let _srch={q:'',cats:{},range:'all',from:'',to:'',sort:'desc',limit:60};
+let _srch={q:'',cats:{},range:'all',from:'',to:'',sort:'desc',limit:60,ai:null,answer:''};
 function srchDay(d){ if(!d)return ''; if(/^\d{4}-\d{2}-\d{2}$/.test(String(d)))return String(d); const t=new Date(d); if(isNaN(t))return String(d).slice(0,10);
   return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0'); }
 function srchIndex(){
@@ -7858,9 +7858,57 @@ function srchIndex(){
   (state.reports||[]).forEach(r=>R.push({cat:'rpt',id:r.id,date:r.date,title:r.name||'影像／病理報告',detail:[r.hospital].filter(Boolean).join(''),text:(r.findingsZh||'')+(r.findingsZh&&r.findings?'\n':'')+(r.findings||''),blob:(srchDay(r.date)+' '+[r.name,r.findings,r.findingsZh,r.hospital,'影像 病理 報告 超音波 內視鏡 x光 ct mri'].join(' ')).toLowerCase(),open:"go('reports');setTimeout(()=>openRptEditor('"+r.id+"'),80)"}));
   return R;
 }
-/* 把查詢字串拆成「日期條件」與「文字條件」：2025、2025-03、2025/3/5、114年、114年3月、3月 */
+/* 同義詞／口語詞 → 實際欄位用字（本機運作，不需金鑰）*/
+const SRCH_SYN=[
+  [/血糖|糖尿|糖化|糖/,['glucose','hba1c','糖化','空腹血糖','降血糖','metformin','胰島素','糖尿病']],
+  [/血脂|膽固醇|三酸甘油/,['chol','ldl','hdl','tg','膽固醇','三酸甘油酯','降血脂','statin']],
+  [/血壓|高血壓/,['sbp','dbp','收縮壓','舒張壓','降血壓','高血壓']],
+  [/腎/,['cr','egfr','bun','肌酸酐','腎絲球','腎']],
+  [/肝/,['ast','alt','ggt','got','gpt','脂肪肝','肝']],
+  [/痛風|尿酸/,['ua','尿酸','痛風','降尿酸']],
+  [/貧血|血紅素/,['hb','血紅素','mcv','rbc','貧血']],
+  [/甲狀腺/,['tsh','ft4','甲狀腺']],
+  [/超音波|echo/,['超音波','ultrasound','sonograph','echo']],
+  [/x光|X光|胸部|放射/,['x光','x-ray','xray','x ray','胸部','放射']],
+  [/斷層|^ct$/i,['ct','斷層','computed tomography']],
+  [/核磁|^mri$/i,['mri','核磁','magnetic']],
+  [/內視鏡|胃鏡|大腸鏡|腸鏡/,['內視鏡','胃鏡','大腸鏡','endoscop','colonoscop','gastroscop']],
+  [/病理|切片|活檢/,['病理','pathology','biopsy','切片','組織','活檢']],
+  [/癌|腫瘤/,['癌','cancer','carcinoma','腫瘤','malignan','tumor','neoplasm']],
+  [/開刀|手術|動刀/,['手術','開刀','surgery','切除','重建','移植','修復','清創']],
+  [/神經/,['神經','nerve','peroneal','腓總','垂足']],
+  [/抽血|驗血/,['檢驗','抽血']],
+  [/吃的?藥|藥物|處方/,['用藥','藥物','處方']],
+  [/脊椎|腰椎|椎間盤/,['脊椎','腰椎','椎間盤','disc','lumbar','spine']],
+  [/膝|腳|足|踝/,['膝','腳','足','踝','knee','foot','ankle']]];
+function srchSynGroup(w){
+  const g=[w]; SRCH_SYN.forEach(([rx,alts])=>{ if(rx.test(w))alts.forEach(a=>{ if(g.indexOf(a)<0)g.push(a); }); });
+  Object.keys(LAB_META).forEach(k=>{ const l=(LAB_META[k].label||'').toLowerCase(); if(w.length>=2&&(k===w||l.indexOf(w)>=0)&&g.indexOf(k)<0)g.push(k); });
+  return g;
+}
+function srchCnNum(s){ if(/^\d+$/.test(s))return +s; const d={'一':1,'二':2,'兩':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9}; if(s==='十')return 10; if(s.length===2&&s[0]==='十')return 10+d[s[1]]; if(s.length===2&&s[1]==='十')return d[s[0]]*10; if(s.length===1)return d[s]||0; return 0; }
+/* 口語時間：今年／去年／上個月／最近三個月／近 2 年 → 起訖日 */
+function srchRel(q){
+  const now=new Date(), Y=now.getFullYear(), M=now.getMonth(), D=now.getDate(); const day=d=>srchDay(d); const pad=n=>String(n).padStart(2,'0');
+  const NUM='(\\d+|[一二兩三四五六七八九十]{1,3})'; let from='',to='',s=String(q||''),m;
+  const take=rx=>{ const r=s.match(rx); if(r)s=s.replace(r[0],' '); return r; };
+  if(take(/前年/)){from=(Y-2)+'-01-01';to=(Y-2)+'-12-31';}
+  else if(take(/去年/)){from=(Y-1)+'-01-01';to=(Y-1)+'-12-31';}
+  else if(take(/今年|本年/)){from=Y+'-01-01';to=Y+'-12-31';}
+  else if(take(/上個?月/)){const a=new Date(Y,M-1,1),b=new Date(Y,M,0);from=day(a);to=day(b);}
+  else if(take(/這個?月|本月/)){from=day(new Date(Y,M,1));to=day(new Date(Y,M+1,0));}
+  else if((m=take(new RegExp('(?:最近|近|過去)'+NUM+'個?月')))){from=day(new Date(Y,M-srchCnNum(m[1]),D));}
+  else if((m=take(new RegExp('(?:最近|近|過去)'+NUM+'年')))){from=day(new Date(Y-srchCnNum(m[1]),M,D));}
+  else if((m=take(new RegExp('(?:最近|近|過去)'+NUM+'(?:週|周|星期)')))){from=day(new Date(Y,M,D-7*srchCnNum(m[1])));}
+  else if((m=take(new RegExp('(?:最近|近|過去)'+NUM+'(?:天|日)')))){from=day(new Date(Y,M,D-srchCnNum(m[1])));}
+  else if(take(/上(?:週|周|星期)/)){from=day(new Date(Y,M,D-14));to=day(new Date(Y,M,D-7));}
+  const abn=!!take(/異常|偏高|偏低|超標|紅字|不正常|有問題|不好/);
+  const latest=!!take(/最新|最近一次|上一次|最後一次|最後/);
+  return {from,to,abn,latest,rest:s};
+}
+/* 解析：口語時間＋日期 token＋關鍵字（每個關鍵字展開成同義詞群，群內 OR、群間 AND）*/
 function srchParse(q){
-  const dates=[],words=[]; String(q||'').trim().split(/\s+/).filter(Boolean).forEach(t=>{
+  const rel=srchRel(q); const dates=[],groups=[]; rel.rest.trim().split(/\s+/).filter(Boolean).forEach(t=>{
     let m; const pad=n=>String(n).padStart(2,'0');
     if((m=t.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})日?$/)))dates.push({p:m[1]+'-'+pad(m[2])+'-'+pad(m[3])});
     else if((m=t.match(/^(\d{4})(?:[-\/.]|年)(\d{1,2})月?$/)))dates.push({p:m[1]+'-'+pad(m[2])});
@@ -7868,25 +7916,73 @@ function srchParse(q){
     else if((m=t.match(/^(?:民國)?(\d{2,3})年(\d{1,2})月?$/)))dates.push({p:(+m[1]+1911)+'-'+pad(m[2])});
     else if((m=t.match(/^(?:民國)?(\d{2,3})年$/))&&+m[1]<=200)dates.push({p:String(+m[1]+1911)});
     else if((m=t.match(/^(\d{1,2})月$/)))dates.push({mon:pad(m[1])});
-    else words.push(t.toLowerCase()); });
-  return {dates,words};
+    else if(!/^(的|了|嗎|有|我|哪些|什麼|是|在|過|做|的紀錄|紀錄|記錄|報告|結果)$/.test(t))groups.push(srchSynGroup(t.toLowerCase())); });
+  return {dates,groups,rel};
 }
-function srchRangeBounds(){
-  const today=new Date(); const f=n=>{const d=new Date(today);d.setMonth(d.getMonth()-n);return srchDay(d.toISOString());};
-  const k={m1:1,m3:3,m6:6,y1:12,y3:36}[_srch.range];
-  if(k)return {from:f(k),to:''}; if(_srch.range==='custom')return {from:_srch.from||'',to:_srch.to||''}; return {from:'',to:''};
+function srchRangeBounds(rel){
+  const today=new Date(); const f=n=>{const d=new Date(today);d.setMonth(d.getMonth()-n);return srchDay(d);};
+  const k={m1:1,m3:3,m6:6,y1:12,y3:36}[_srch.range]; let from='',to='';
+  if(k)from=f(k); else if(_srch.range==='custom'){from=_srch.from||'';to=_srch.to||'';}
+  if(rel&&rel.from&&(!from||rel.from>from))from=rel.from; if(rel&&rel.to&&(!to||rel.to<to))to=rel.to;
+  return {from,to};
 }
 function srchRun(){
-  const {dates,words}=srchParse(_srch.q), b=srchRangeBounds(); const anyCat=Object.keys(_srch.cats).some(k=>_srch.cats[k]);
-  let rows=srchIndex().filter(r=>{
-    if(anyCat&&!_srch.cats[r.cat])return false;
+  const P=srchParse(_srch.q), ai=_srch.ai; let groups=P.groups, dates=P.dates, rel=P.rel;
+  let abn=rel.abn, latest=rel.latest, aiCats=null;
+  if(ai){ groups=(ai.groups||[]).filter(g=>g&&g.length).map(g=>g.map(x=>String(x).toLowerCase())); dates=[]; rel={from:ai.from||'',to:ai.to||'',abn:!!ai.abnormal,latest:!!ai.latest}; abn=rel.abn; latest=rel.latest; aiCats=(ai.cats&&ai.cats.length)?ai.cats:null; }
+  const b=srchRangeBounds(rel); const userCats=Object.keys(_srch.cats).filter(k=>_srch.cats[k]); const catSet=userCats.length?userCats:(aiCats||[]);
+  const base=srchIndex().filter(r=>{
+    if(catSet.length&&catSet.indexOf(r.cat)<0)return false;
     const day=srchDay(r.date);
     if((b.from||b.to)&&(!day||(b.from&&day<b.from)||(b.to&&day>b.to)))return false;
     for(const d of dates){ if(!day)return false; if(d.p&&day.indexOf(d.p)!==0)return false; if(d.mon&&day.slice(5,7)!==d.mon)return false; }
-    return words.every(w=>r.blob.indexOf(w)>=0); });
-  rows.sort((a,b)=>{ const x=srchDay(a.date),y=srchDay(b.date); return _srch.sort==='asc'?x.localeCompare(y):y.localeCompare(x); });
-  return {rows,words,hasQuery:dates.length+words.length>0||!!(b.from||b.to)||anyCat};
+    if(abn&&!catSet.length&&r.cat!=='lab')return false;
+    if(abn&&r.cat==='lab'&&!r.parts.some(p=>p.flag&&p.flag!=='ok'))return false;
+    return true; });
+  const score=r=>groups.reduce((n,g)=>n+(g.some(w=>r.blob.indexOf(w)>=0)?1:0),0);
+  let rows=base.map(r=>({r,s:score(r)})), partial=false;
+  const full=rows.filter(x=>x.s===groups.length);
+  if(full.length||!groups.length)rows=full; else { rows=rows.filter(x=>x.s>0); partial=rows.length>0; }
+  rows.sort((a,c)=>(c.s-a.s)||(_srch.sort==='asc'?srchDay(a.r.date).localeCompare(srchDay(c.r.date)):srchDay(c.r.date).localeCompare(srchDay(a.r.date))));
+  let out=rows.map(x=>x.r); if(latest)out=out.slice(0,3);
+  const flat=[]; groups.forEach(g=>g.forEach(w=>{ if(w&&flat.indexOf(w)<0)flat.push(w); }));
+  return {rows:out,words:flat.filter(w=>w.length>=2||/[一-鿿]/.test(w)),hasQuery:!!(groups.length||dates.length||b.from||b.to||catSet.length||abn),partial,abn,latest,ai};
 }
+/* 🤖 AI 理解問句：只送出你輸入的那句話與欄位清單，不送健康資料 */
+async function srchAI(){
+  const q=(_srch.q||'').trim(); if(!q){ toast('請先輸入想找的內容'); return; }
+  if(!aiHasKey(state.settings)){ toast('請先到「設定」填入 AI API Key'); return; }
+  const box=document.getElementById('srchAiBar'); if(box)box.innerHTML='<div class="hint">🤖 AI 理解中…</div>';
+  const today=srchDay(new Date()); const keys=Object.keys(LAB_META).map(k=>k+'='+LAB_META[k].label).join('、');
+  const prompt=`你是病歷搜尋助手。把使用者的口語問題轉成搜尋條件，只輸出一個 JSON，不要任何說明或程式碼框。
+今天日期：${today}
+可搜尋類別 cats：lab=檢驗(抽血/生化/血液)、med=用藥、sur=手術/處置、dx=診斷病史、scr=癌症或健康篩檢、rpt=影像或病理報告(超音波/X光/CT/MRI/內視鏡/病理)
+檢驗項目代碼：${keys}
+輸出格式：{"cats":[],"from":"YYYY-MM-DD或空字串","to":"YYYY-MM-DD或空字串","groups":[["詞A","同義詞A1","同義詞A2"],["詞B"]],"abnormal":false,"latest":false,"note":"一句話說明你怎麼理解"}
+規則：groups 之間是「且」，同一組內是「或」；每組放中文、英文、縮寫、檢驗代碼（如 糖尿病→["糖尿病","glucose","hba1c","降血糖","metformin"]）；時間詞（去年、上個月）要換成 from/to，不要放進 groups；沒指定類別 cats 留空陣列；問「異常／偏高」abnormal 設 true；問「最新／最近一次」latest 設 true；不要加使用者沒問的條件。
+使用者問題：${q}`;
+  try{
+    const t=await callLLM(prompt); const m=String(t).replace(/```json|```/g,'').match(/\{[\s\S]*\}/); if(!m)throw new Error('AI 沒有回傳可用格式');
+    const j=JSON.parse(m[0]); j.cats=(j.cats||[]).filter(c=>SRCH_CATS.some(x=>x.k===c)); j.groups=(j.groups||[]).map(g=>Array.isArray(g)?g:[g]).filter(g=>g.length);
+    _srch.ai=j; _srch.answer=''; _srch.limit=60; renderSearchResults();
+  }catch(e){ _srch.ai=null; toast('AI 搜尋失敗：'+(e.message||e)); renderSearchResults(); }
+}
+function srchAIClear(){ _srch.ai=null; _srch.answer=''; renderSearchResults(); }
+/* 🤖 請 AI 根據「搜到的紀錄」回答你的問題（只送出目前列出的前 40 筆）*/
+async function srchAnswer(){
+  if(!aiHasKey(state.settings)){ toast('請先到「設定」填入 AI API Key'); return; }
+  const {rows}=srchRun(); if(!rows.length){ toast('沒有可整理的結果'); return; }
+  const el=document.getElementById('srchAnswer'); if(el)el.innerHTML='<div class="hint">🤖 AI 整理中…</div>';
+  const lines=rows.slice(0,40).map(r=>{ const c=(SRCH_CATS.find(x=>x.k===r.cat)||{}).label; let d=r.cat==='lab'?r.parts.slice(0,14).map(p=>p.t).join('、'):r.cat==='rpt'?srchSnippet(r.text,[]):(r.detail||''); return `${srchDay(r.date)}｜${c}｜${r.title}｜${d}`; }).join('\n');
+  const prompt=`你是協助民眾查閱自己病歷的助手，使用繁體中文、白話、簡短。
+規則：只根據下列紀錄回答，找不到就說找不到；不下診斷、不給藥物劑量；數值異常用「偏高／偏低，建議與醫師討論」。
+使用者問題：${_srch.q}
+搜尋到的紀錄（日期｜類別｜標題｜內容）：\n${lines}
+請依時間整理成條列（日期＋重點），最後用一句話總結，並提醒需要醫師確認的地方。`;
+  try{ _srch.answer=await callLLM(prompt); }catch(e){ _srch.answer='⚠️ 整理失敗：'+(e.message||e); }
+  renderSearchResults();
+}
+
 function srchHi(s,words){ let h=esc(s); words.forEach(w=>{ if(!w)return; const rx=new RegExp('('+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','gi'); h=h.replace(rx,'<mark style="background:#fde68a;padding:0 1px;border-radius:2px;">$1</mark>'); }); return h; }
 function srchSnippet(text,words){ if(!text)return ''; const t=text.replace(/\s+/g,' ').trim(); if(t.length<=140)return t;
   let i=-1; for(const w of words){ i=t.toLowerCase().indexOf(w); if(i>=0)break; } if(i<0)return t.slice(0,140)+'…'; const s=Math.max(0,i-50); return (s>0?'…':'')+t.slice(s,s+140)+(s+140<t.length?'…':''); }
@@ -7900,10 +7996,15 @@ function srchRowHtml(r,words){
   return `<div class="card" style="padding:10px 12px;margin-bottom:6px;cursor:pointer;" onclick="${r.open}"><div style="display:flex;gap:8px;align-items:center;"><span style="font-size:1.25rem;">${c.icon}</span><div style="flex:1;min-width:0;"><div style="font-weight:700;font-size:.92rem;">${srchHi(r.title,words)}</div><div class="hint">${esc(day)}・${esc(c.label)}</div></div><span style="color:var(--g400);">›</span></div>${body}</div>`;
 }
 function renderSearchResults(){
-  const el=document.getElementById('srchResults'); if(!el)return; const {rows,words,hasQuery}=srchRun();
+  const el=document.getElementById('srchResults'); if(!el)return; const {rows,words,hasQuery,partial,ai,abn,latest}=srchRun();
   const total=rows.length, shown=rows.slice(0,_srch.limit);
-  let h=`<div class="hint" style="margin:4px 2px 8px;">${hasQuery?`找到 <b>${total}</b> 筆`:`最近 ${Math.min(total,_srch.limit)} 筆紀錄（共 ${total} 筆）`}</div>`;
-  if(!total)h+='<div class="card empty"><div class="em">🔍</div><div style="font-size:.88rem;">找不到符合的紀錄。試試少一點關鍵字，或放寬日期／類別。</div></div>';
+  let h='';
+  if(ai)h+=`<div class="card" style="padding:8px 12px;margin-bottom:6px;background:var(--g50);"><div style="font-size:.82rem;">🤖 AI 理解為：${esc(ai.note||'已轉成搜尋條件')}</div><div class="hint">${ai.from||ai.to?esc((ai.from||'…')+' ～ '+(ai.to||'今'))+'・':''}${(ai.groups||[]).map(g=>esc(g.slice(0,3).join('／'))).join(' ＋ ')}　<a href="#" onclick="srchAIClear();return false;">改用一般搜尋</a></div></div>`;
+  else if(abn||latest)h+=`<div class="hint" style="margin:2px 2px 6px;">${abn?'⚠️ 只列出有異常值的檢驗　':''}${latest?'🕒 只列出最新幾筆':''}</div>`;
+  if(partial)h+='<div class="hint" style="margin:2px 2px 6px;color:var(--warn);">沒有完全符合，以下是部分符合的紀錄（符合越多越前面）。</div>';
+  h+=`<div class="hint" style="margin:4px 2px 8px;">${hasQuery?`找到 <b>${total}</b> 筆`:`最近 ${Math.min(total,_srch.limit)} 筆紀錄（共 ${total} 筆）`}</div>`;
+  if(total&&hasQuery&&aiHasKey(state.settings))h+=`<button class="btn bg" style="width:100%;margin-bottom:8px;" onclick="srchAnswer()">🤖 請 AI 根據這些紀錄回答我的問題</button><div id="srchAnswer">${_srch.answer?`<div class="card" style="font-size:.86rem;line-height:1.75;white-space:pre-wrap;">${esc(_srch.answer)}<div class="hint" style="margin-top:6px;">AI 依上列紀錄整理，僅供參考，請與醫師確認。</div></div>`:''}</div>`;
+  if(!total)h+=`<div class="card empty"><div class="em">🔍</div><div style="font-size:.88rem;">找不到符合的紀錄。試試少一點關鍵字，或放寬日期／類別。</div>${aiHasKey(state.settings)&&!ai&&_srch.q.trim()?'<button class="btn bp" style="margin-top:8px;" onclick="srchAI()">🤖 讓 AI 幫我換個方式找</button>':''}</div>`;
   let last=''; shown.forEach(r=>{ const m=srchDay(r.date).slice(0,7)||'日期未知'; if(m!==last){ last=m; h+=`<div class="hint" style="margin:10px 4px 4px;font-weight:700;">${esc(m)}</div>`; } h+=srchRowHtml(r,words); });
   if(total>shown.length)h+=`<button class="btn bg" style="width:100%;margin-top:6px;" onclick="_srch.limit+=60;renderSearchResults()">顯示更多（還有 ${total-shown.length} 筆）</button>`;
   el.innerHTML=h;
@@ -7916,12 +8017,12 @@ function renderSearch(keepInput){
   const chip=(on,t,fn)=>`<button class="btn ${on?'bp':'bg'}" style="font-size:.76rem;padding:4px 10px;" onclick="${fn}">${t}</button>`;
   const rg=[['all','全部時間'],['m1','近 1 個月'],['m3','近 3 個月'],['m6','近 6 個月'],['y1','近 1 年'],['y3','近 3 年'],['custom','自訂']];
   el.innerHTML=`<div class="card"><div class="ct">🔍 搜尋醫藥紀錄</div>
-    <input class="fi" id="srchInput" type="search" placeholder="藥名、檢驗項目、手術、診斷、報告內容…" value="${esc(_srch.q)}" oninput="_srch.q=this.value;_srch.limit=60;renderSearchResults()" style="margin-bottom:8px;">
-    <div class="hint" style="line-height:1.7;margin-bottom:8px;">可混合關鍵字與日期，用空白分開，例如：<a href="#" onclick="srchQuick('HbA1c 2025');return false;">HbA1c 2025</a>、<a href="#" onclick="srchQuick('超音波 114年');return false;">超音波 114年</a>、<a href="#" onclick="srchQuick('降血壓 3月');return false;">降血壓 3月</a>、<a href="#" onclick="srchQuick('手術');return false;">手術</a>、<a href="#" onclick="srchQuick('陽性');return false;">陽性</a></div>
+    <input class="fi" id="srchInput" type="search" placeholder="藥名、檢驗項目、手術、診斷、報告內容…" value="${esc(_srch.q)}" oninput="_srch.q=this.value;_srch.ai=null;_srch.answer='';_srch.limit=60;renderSearchResults()" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();srchAI();}" style="margin-bottom:6px;"><button class="btn bp" style="width:100%;margin-bottom:8px;" onclick="srchAI()">🤖 智慧搜尋${aiHasKey(state.settings)?'':'（需 API Key）'}</button>
+    <div class="hint" style="line-height:1.7;margin-bottom:8px;">一般搜尋即打即找（已認得口語：今年、去年、上個月、最近三個月、異常、最新；也認得「血糖＝糖化血色素／空腹血糖／降血糖藥」這類同義詞）。按「智慧搜尋」或 Enter 讓 AI 理解整句話，例如：<a href="#" onclick="srchQuick('去年有沒有做過超音波');srchAI();return false;">去年有沒有做過超音波</a>、<a href="#" onclick="srchQuick('最近半年糖尿病相關的藥和檢驗');srchAI();return false;">最近半年糖尿病相關的藥和檢驗</a>。也可混合關鍵字與日期，用空白分開：<a href="#" onclick="srchQuick('HbA1c 2025');return false;">HbA1c 2025</a>、<a href="#" onclick="srchQuick('超音波 114年');return false;">超音波 114年</a>、<a href="#" onclick="srchQuick('降血壓 3月');return false;">降血壓 3月</a>、<a href="#" onclick="srchQuick('手術');return false;">手術</a>、<a href="#" onclick="srchQuick('陽性');return false;">陽性</a></div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;">${SRCH_CATS.map(c=>chip(_srch.cats[c.k],c.icon+' '+c.label,"srchToggleCat('"+c.k+"')")).join('')}</div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;">${rg.map(r=>chip(_srch.range===r[0],r[1],"srchSet('range','"+r[0]+"')")).join('')}</div>
     ${_srch.range==='custom'?`<div style="display:flex;gap:8px;align-items:center;margin-top:8px;"><input class="fi" type="date" value="${esc(_srch.from)}" onchange="srchSet('from',this.value)" style="flex:1;"><span>～</span><input class="fi" type="date" value="${esc(_srch.to)}" onchange="srchSet('to',this.value)" style="flex:1;"></div>`:''}
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;"><span class="hint">排序</span><span style="display:flex;gap:6px;">${chip(_srch.sort==='desc','新→舊',"srchSet('sort','desc')")}${chip(_srch.sort==='asc','舊→新',"srchSet('sort','asc')")}${chip(false,'清除',"_srch={q:'',cats:{},range:'all',from:'',to:'',sort:'desc',limit:60};renderSearch()")}</span></div></div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;"><span class="hint">排序</span><span style="display:flex;gap:6px;">${chip(_srch.sort==='desc','新→舊',"srchSet('sort','desc')")}${chip(_srch.sort==='asc','舊→新',"srchSet('sort','asc')")}${chip(false,'清除',"_srch={q:'',cats:{},range:'all',from:'',to:'',sort:'desc',limit:60,ai:null,answer:''};renderSearch()")}</span></div></div>
     <div id="srchResults"></div>`;
   renderSearchResults(); if(active){ const i=document.getElementById('srchInput'); if(i){ i.focus(); const n=i.value.length; try{i.setSelectionRange(n,n);}catch(e){} } }
 }
