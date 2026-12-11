@@ -593,6 +593,7 @@ body{ background:#eef2f6;
     <button class="nav-toggle" onclick="toggleNav()"><span id="navIcon">☰</span> 選單</button>
     <span class="nav-current" id="navCurrent">📊 總覽</span>
   </div>
+  <button class="nav-toggle" style="margin-left:auto;" onclick="go('search')" title="搜尋用藥、檢驗、手術、報告">🔍 搜尋</button>
 </div>
 <div class="nav" id="navMenu">
   <div class="nt active" data-sec="dash">🏠 總覽</div>
@@ -1213,6 +1214,10 @@ body{ background:#eef2f6;
   <div id="localAnalysis"></div>
   <div class="hint" style="margin:14px 4px 6px;font-weight:700;color:var(--g600);">🤖 AI 深入分析（下列功能可用 AI 加值）</div>
   <div id="analysisHub"></div>
+</div>
+
+<div class="sec" id="sec-search">
+  <div id="searchBody"></div>
 </div>
 
 <div class="sec" id="sec-agent">
@@ -1883,7 +1888,7 @@ function go(sec){
     trend:'📈 趨勢追蹤',connect:'🔗 匯入串接',
     assess:'📝 健康評估',risk:'🔬 風險預測',medscore:'🩺 醫療級評估',smart:'🚨 智慧預警',
     report:'📋 綜合報告',advice:'💡 建議 & AI',advisor:'🧭 健康顧問',
-    remind:'⏰ 提醒',habit:'✅ 每日習慣',agent:'🧬 健康狀況辨識'};
+    remind:'⏰ 提醒',habit:'✅ 每日習慣',agent:'🧬 健康狀況辨識',search:'🔍 搜尋'};
   if(nc){ if(cur)nc.textContent=cur.textContent; else if(SUBT[sec])nc.textContent=SUBT[sec]; }
   closeNav();
   window.scrollTo(0,0);
@@ -1908,6 +1913,7 @@ function go(sec){
   if(sec==='advisor')renderAdvisor();
   if(sec==='qa')renderQA();
   if(sec==='agent')renderAgent();
+  if(sec==='search')renderSearch();
   if(sec==='eval')renderEvalHub();
   if(sec==='analysis')renderAnalysisHub();
   if(sec==='daily')renderDailyHub();
@@ -1966,6 +1972,7 @@ function hubCards(elId,items){
 function renderRecords(){
   const n=a=>Array.isArray(a)?a.length:0;
   hubCards('recordsHub',[
+    {sec:'search',icon:'🔍',title:'全站搜尋',sub:'用關鍵字＋日期找用藥、檢驗、手術、病史、報告內容'},
     {sec:'connect',icon:'🔗',title:'匯入串接',sub:'健保健康存摺、穿戴裝置、報告辨識'},
     {sec:'labs',icon:'🧪',title:'檢驗數據庫',sub:'血壓、血糖、血脂、肝腎功能、血球…',tag:`<span class="hint">${n(state.labs)} 筆</span>`},
     {sec:'meds',icon:'💊',title:'用藥紀錄',sub:'用藥清單、統計、交互作用提醒',tag:`<span class="hint">${n(state.meds)} 筆</span>`},
@@ -7152,7 +7159,7 @@ function renderMedScore(){
     chk('labileINR','服用 warfarin 且 INR 不穩定')+`</div>`);
   el.innerHTML=cards.join('')+`<div class="foot" style="text-align:left;padding:0 4px;">📚 依據：Goff DC 2013 ACC/AHA、Lindström & Tuomilehto 2003 FINDRISC、Inker 2021 CKD-EPI、Sterling 2006 FIB-4、Bedogni 2006 FLI、NCEP ATP III、Simental-Mendía 2008 TyG、Lloyd-Jones 2022 AHA Life’s Essential 8、Lip 2010 CHA₂DS₂-VASc、Pisters 2010 HAS-BLED、Koh 2001 OSTA、Angulo 2007 NAFLD Fibrosis Score、Wai 2003 APRI、Woolcott & Bergman 2018 RFM、Nathan 2008 ADAG（eAG）、Payne 1973 校正鈣。此頁為衛教參考、非醫療診斷；請以醫師判讀為準。</div>`;
 }
-const APP_VERSION='2026.11.21-rem-gas';
+const APP_VERSION='2026.12.11-search';
 // 最簡易的雲端備份：叫出手機原生「分享」面板，讓使用者直接「儲存到雲端硬碟」（免任何設定、免 OAuth）；
 // 不支援分享（多為桌機）時自動退回下載檔案。本機資料照常保留，單機＋雲端共存。
 async function shareOrDownloadBackup(){
@@ -7825,6 +7832,98 @@ function labFixHb(values,source){
 function labFixHbAll(){
   let n=0; (state.labs||[]).forEach(e=>{ if(e&&e.values&&labFixHb(e.values,e.source)){ e.fix='hb→hba1c'; n++; } });
   return n;
+}
+
+/* ============ 🔍 全站搜尋：用藥／檢驗／手術／病史／篩檢／影像病理（內容＋時間）============ */
+const SRCH_CATS=[
+  {k:'lab',icon:'🧪',label:'檢驗'},{k:'med',icon:'💊',label:'用藥'},{k:'sur',icon:'🔧',label:'手術'},
+  {k:'dx',icon:'🩺',label:'病史'},{k:'scr',icon:'🎗️',label:'篩檢'},{k:'rpt',icon:'🩻',label:'影像病理'}];
+const SRCH_MEDCLS={statin:'降血脂 膽固醇 statin',bp:'降血壓 高血壓',dm:'降血糖 糖尿病 胰島素',antithrombotic:'抗凝血 抗血小板 阿斯匹靈 血栓',uricLowering:'降尿酸 痛風'};
+let _srch={q:'',cats:{},range:'all',from:'',to:'',sort:'desc',limit:60};
+function srchDay(d){ if(!d)return ''; if(/^\d{4}-\d{2}-\d{2}$/.test(String(d)))return String(d); const t=new Date(d); if(isNaN(t))return String(d).slice(0,10);
+  return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0'); }
+function srchIndex(){
+  const R=[]; const L=k=>LAB_META[k]?LAB_META[k].label:k, U=k=>LAB_META[k]?LAB_META[k].unit:'';
+  (state.labs||[]).forEach(e=>{ const v=e.values||{}; const keys=Object.keys(v); const ex=(e.extra||[]);
+    const parts=keys.map(k=>({k,t:L(k)+' '+v[k]+' '+U(k),flag:(typeof labFlag==='function')?labFlag(k,parseFloat(v[k])):'ok'}));
+    const exp=ex.map(x=>({k:'_x',t:x.name+' '+x.val,flag:'ok'}));
+    R.push({cat:'lab',id:e.id,date:e.date,title:'檢驗紀錄（'+keys.length+' 項'+(ex.length?'＋其他 '+ex.length:'')+'）',parts:parts.concat(exp),
+      blob:(srchDay(e.date)+' '+keys.map(k=>k+' '+L(k)+' '+v[k]+' '+U(k)).join(' ')+' '+ex.map(x=>x.name+' '+x.val).join(' ')+' '+(e.source||'')+' 檢驗 抽血').toLowerCase(),open:"go('labs');setTimeout(()=>openLabEditor('"+e.id+"'),80)"}); });
+  (state.meds||[]).forEach(m=>{ const cls=Object.keys(MED_CLASS_RX).filter(c=>MED_CLASS_RX[c].test(m.name||'')).map(c=>SRCH_MEDCLS[c]||'').join(' ');
+    const det=[m.dose&&'劑量 '+m.dose,m.route,m.days&&m.days+' 天',m.qty&&'量 '+m.qty,m.prescriber&&'醫師 '+m.prescriber,m.hospital].filter(Boolean).join('・');
+    R.push({cat:'med',id:m.id,date:m.date,title:m.name||'（藥名未填）',detail:det,blob:(srchDay(m.date)+' '+[m.name,m.dose,m.route,m.days,m.prescriber,m.hospital,m.kind,m.status,cls,'用藥 藥物 處方'].join(' ')).toLowerCase(),open:"go('meds');setTimeout(()=>openMedEditor('"+m.id+"'),80)"}); });
+  (state.surgeries||[]).forEach(s=>R.push({cat:'sur',id:s.id,date:s.date,title:s.name||'手術／處置',detail:[s.dx&&'診斷 '+s.dx,s.hospital].filter(Boolean).join('・'),blob:(srchDay(s.date)+' '+[s.name,s.dx,s.hospital,'手術 處置 開刀'].join(' ')).toLowerCase(),open:"go('surgery');setTimeout(()=>openSurEditor('"+s.id+"'),80)"}));
+  (state.dx||[]).forEach(d=>R.push({cat:'dx',id:d.id,date:d.date,title:(d.name||'診斷')+(d.code?'（'+d.code+'）':''),detail:d.hospital||'',blob:(srchDay(d.date)+' '+[d.name,d.code,d.hospital,'診斷 病史 就醫 icd'].join(' ')).toLowerCase(),open:"go('dx');setTimeout(()=>openDxEditor('"+d.id+"'),80)"}));
+  (state.screen||[]).forEach(x=>{ const res=x.result==='pos'?'陽性':x.result==='neg'?'陰性':(x.result||''); R.push({cat:'scr',id:x.id,date:x.date,title:(x.label||x.test||'篩檢')+(res?'：'+res:''),detail:[x.raw,x.hospital].filter(Boolean).join('・'),blob:(srchDay(x.date)+' '+[x.label,x.test,res,x.result,x.raw,x.hospital,'篩檢'].join(' ')).toLowerCase(),open:"go('dx');setTimeout(()=>openScrEditor('"+x.id+"'),80)"}); });
+  (state.reports||[]).forEach(r=>R.push({cat:'rpt',id:r.id,date:r.date,title:r.name||'影像／病理報告',detail:[r.hospital].filter(Boolean).join(''),text:(r.findingsZh||'')+(r.findingsZh&&r.findings?'\n':'')+(r.findings||''),blob:(srchDay(r.date)+' '+[r.name,r.findings,r.findingsZh,r.hospital,'影像 病理 報告 超音波 內視鏡 x光 ct mri'].join(' ')).toLowerCase(),open:"go('reports');setTimeout(()=>openRptEditor('"+r.id+"'),80)"}));
+  return R;
+}
+/* 把查詢字串拆成「日期條件」與「文字條件」：2025、2025-03、2025/3/5、114年、114年3月、3月 */
+function srchParse(q){
+  const dates=[],words=[]; String(q||'').trim().split(/\s+/).filter(Boolean).forEach(t=>{
+    let m; const pad=n=>String(n).padStart(2,'0');
+    if((m=t.match(/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})日?$/)))dates.push({p:m[1]+'-'+pad(m[2])+'-'+pad(m[3])});
+    else if((m=t.match(/^(\d{4})(?:[-\/.]|年)(\d{1,2})月?$/)))dates.push({p:m[1]+'-'+pad(m[2])});
+    else if((m=t.match(/^(\d{4})年?$/))&&+m[1]>=1900&&+m[1]<=2100)dates.push({p:m[1]});
+    else if((m=t.match(/^(?:民國)?(\d{2,3})年(\d{1,2})月?$/)))dates.push({p:(+m[1]+1911)+'-'+pad(m[2])});
+    else if((m=t.match(/^(?:民國)?(\d{2,3})年$/))&&+m[1]<=200)dates.push({p:String(+m[1]+1911)});
+    else if((m=t.match(/^(\d{1,2})月$/)))dates.push({mon:pad(m[1])});
+    else words.push(t.toLowerCase()); });
+  return {dates,words};
+}
+function srchRangeBounds(){
+  const today=new Date(); const f=n=>{const d=new Date(today);d.setMonth(d.getMonth()-n);return srchDay(d.toISOString());};
+  const k={m1:1,m3:3,m6:6,y1:12,y3:36}[_srch.range];
+  if(k)return {from:f(k),to:''}; if(_srch.range==='custom')return {from:_srch.from||'',to:_srch.to||''}; return {from:'',to:''};
+}
+function srchRun(){
+  const {dates,words}=srchParse(_srch.q), b=srchRangeBounds(); const anyCat=Object.keys(_srch.cats).some(k=>_srch.cats[k]);
+  let rows=srchIndex().filter(r=>{
+    if(anyCat&&!_srch.cats[r.cat])return false;
+    const day=srchDay(r.date);
+    if((b.from||b.to)&&(!day||(b.from&&day<b.from)||(b.to&&day>b.to)))return false;
+    for(const d of dates){ if(!day)return false; if(d.p&&day.indexOf(d.p)!==0)return false; if(d.mon&&day.slice(5,7)!==d.mon)return false; }
+    return words.every(w=>r.blob.indexOf(w)>=0); });
+  rows.sort((a,b)=>{ const x=srchDay(a.date),y=srchDay(b.date); return _srch.sort==='asc'?x.localeCompare(y):y.localeCompare(x); });
+  return {rows,words,hasQuery:dates.length+words.length>0||!!(b.from||b.to)||anyCat};
+}
+function srchHi(s,words){ let h=esc(s); words.forEach(w=>{ if(!w)return; const rx=new RegExp('('+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','gi'); h=h.replace(rx,'<mark style="background:#fde68a;padding:0 1px;border-radius:2px;">$1</mark>'); }); return h; }
+function srchSnippet(text,words){ if(!text)return ''; const t=text.replace(/\s+/g,' ').trim(); if(t.length<=140)return t;
+  let i=-1; for(const w of words){ i=t.toLowerCase().indexOf(w); if(i>=0)break; } if(i<0)return t.slice(0,140)+'…'; const s=Math.max(0,i-50); return (s>0?'…':'')+t.slice(s,s+140)+(s+140<t.length?'…':''); }
+function srchRowHtml(r,words){
+  const c=SRCH_CATS.find(x=>x.k===r.cat)||{icon:'•',label:''}; const day=srchDay(r.date)||'日期未知';
+  let body='';
+  if(r.cat==='lab'){ const hit=r.parts.filter(p=>words.some(w=>p.t.toLowerCase().indexOf(w)>=0||(p.k||'').toLowerCase().indexOf(w)>=0)); const show=(hit.length?hit:r.parts).slice(0,6);
+    body='<div style="display:flex;flex-wrap:wrap;gap:4px 8px;margin-top:4px;">'+show.map(p=>`<span style="font-size:.8rem;${p.flag&&p.flag!=='ok'?'color:var(--err);font-weight:700;':''}">${srchHi(p.t,words)}</span>`).join('')+(r.parts.length>show.length?`<span class="hint">…另 ${r.parts.length-show.length} 項</span>`:'')+'</div>'; }
+  else if(r.cat==='rpt'){ body=`<div style="font-size:.82rem;line-height:1.6;margin-top:3px;color:var(--g600);">${srchHi(srchSnippet(r.text,words),words)}</div>`+(r.detail?`<div class="hint">${esc(r.detail)}</div>`:''); }
+  else if(r.detail)body=`<div class="hint" style="margin-top:2px;">${srchHi(r.detail,words)}</div>`;
+  return `<div class="card" style="padding:10px 12px;margin-bottom:6px;cursor:pointer;" onclick="${r.open}"><div style="display:flex;gap:8px;align-items:center;"><span style="font-size:1.25rem;">${c.icon}</span><div style="flex:1;min-width:0;"><div style="font-weight:700;font-size:.92rem;">${srchHi(r.title,words)}</div><div class="hint">${esc(day)}・${esc(c.label)}</div></div><span style="color:var(--g400);">›</span></div>${body}</div>`;
+}
+function renderSearchResults(){
+  const el=document.getElementById('srchResults'); if(!el)return; const {rows,words,hasQuery}=srchRun();
+  const total=rows.length, shown=rows.slice(0,_srch.limit);
+  let h=`<div class="hint" style="margin:4px 2px 8px;">${hasQuery?`找到 <b>${total}</b> 筆`:`最近 ${Math.min(total,_srch.limit)} 筆紀錄（共 ${total} 筆）`}</div>`;
+  if(!total)h+='<div class="card empty"><div class="em">🔍</div><div style="font-size:.88rem;">找不到符合的紀錄。試試少一點關鍵字，或放寬日期／類別。</div></div>';
+  let last=''; shown.forEach(r=>{ const m=srchDay(r.date).slice(0,7)||'日期未知'; if(m!==last){ last=m; h+=`<div class="hint" style="margin:10px 4px 4px;font-weight:700;">${esc(m)}</div>`; } h+=srchRowHtml(r,words); });
+  if(total>shown.length)h+=`<button class="btn bg" style="width:100%;margin-top:6px;" onclick="_srch.limit+=60;renderSearchResults()">顯示更多（還有 ${total-shown.length} 筆）</button>`;
+  el.innerHTML=h;
+}
+function srchSet(k,v){ _srch[k]=v; _srch.limit=60; renderSearch(true); }
+function srchToggleCat(k){ _srch.cats[k]=!_srch.cats[k]; _srch.limit=60; renderSearch(true); }
+function srchQuick(q){ _srch.q=q; _srch.limit=60; const i=document.getElementById('srchInput'); if(i)i.value=q; renderSearchResults(); }
+function renderSearch(keepInput){
+  const el=document.getElementById('searchBody'); if(!el)return; const active=document.activeElement&&document.activeElement.id==='srchInput';
+  const chip=(on,t,fn)=>`<button class="btn ${on?'bp':'bg'}" style="font-size:.76rem;padding:4px 10px;" onclick="${fn}">${t}</button>`;
+  const rg=[['all','全部時間'],['m1','近 1 個月'],['m3','近 3 個月'],['m6','近 6 個月'],['y1','近 1 年'],['y3','近 3 年'],['custom','自訂']];
+  el.innerHTML=`<div class="card"><div class="ct">🔍 搜尋醫藥紀錄</div>
+    <input class="fi" id="srchInput" type="search" placeholder="藥名、檢驗項目、手術、診斷、報告內容…" value="${esc(_srch.q)}" oninput="_srch.q=this.value;_srch.limit=60;renderSearchResults()" style="margin-bottom:8px;">
+    <div class="hint" style="line-height:1.7;margin-bottom:8px;">可混合關鍵字與日期，用空白分開，例如：<a href="#" onclick="srchQuick('HbA1c 2025');return false;">HbA1c 2025</a>、<a href="#" onclick="srchQuick('超音波 114年');return false;">超音波 114年</a>、<a href="#" onclick="srchQuick('降血壓 3月');return false;">降血壓 3月</a>、<a href="#" onclick="srchQuick('手術');return false;">手術</a>、<a href="#" onclick="srchQuick('陽性');return false;">陽性</a></div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;">${SRCH_CATS.map(c=>chip(_srch.cats[c.k],c.icon+' '+c.label,"srchToggleCat('"+c.k+"')")).join('')}</div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;">${rg.map(r=>chip(_srch.range===r[0],r[1],"srchSet('range','"+r[0]+"')")).join('')}</div>
+    ${_srch.range==='custom'?`<div style="display:flex;gap:8px;align-items:center;margin-top:8px;"><input class="fi" type="date" value="${esc(_srch.from)}" onchange="srchSet('from',this.value)" style="flex:1;"><span>～</span><input class="fi" type="date" value="${esc(_srch.to)}" onchange="srchSet('to',this.value)" style="flex:1;"></div>`:''}
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;"><span class="hint">排序</span><span style="display:flex;gap:6px;">${chip(_srch.sort==='desc','新→舊',"srchSet('sort','desc')")}${chip(_srch.sort==='asc','舊→新',"srchSet('sort','asc')")}${chip(false,'清除',"_srch={q:'',cats:{},range:'all',from:'',to:'',sort:'desc',limit:60};renderSearch()")}</span></div></div>
+    <div id="srchResults"></div>`;
+  renderSearchResults(); if(active){ const i=document.getElementById('srchInput'); if(i){ i.focus(); const n=i.value.length; try{i.setSelectionRange(n,n);}catch(e){} } }
 }
 
 function init(){
