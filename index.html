@@ -593,7 +593,7 @@ body{ background:#eef2f6;
     <button class="nav-toggle" onclick="toggleNav()"><span id="navIcon">☰</span> 選單</button>
     <span class="nav-current" id="navCurrent">📊 總覽</span>
   </div>
-  <button class="nav-toggle" style="margin-left:auto;" onclick="go('search')" title="搜尋用藥、檢驗、手術、報告">🔍 搜尋</button>
+  <button class="nav-toggle" style="margin-left:auto;align-self:flex-start;padding:10px 15px;" onclick="go('search')" title="搜尋用藥、檢驗、手術、報告" aria-label="搜尋">🔍</button>
 </div>
 <div class="nav" id="navMenu">
   <div class="nt active" data-sec="dash">🏠 總覽</div>
@@ -1783,7 +1783,8 @@ function load(){
 function defaults(){
   return {profile:null, result:null, history:[], labs:[], meds:[], surgeries:[], reports:[], dx:[], screen:[], reminders:[], mhx:{}, goals:{sbp:130,ldl:130,hba1c:7}, qa:[], symptoms:[], agent:{}, phq2:null, habits:{}, customHabits:[], settings:{agentLevel:2,gemini:'',openai:'',engine:'auto',gas:'',autosync:false,fb:'',fbEmail:'',dailyAlert:true,lang:'zh',gcalClientId:'',visitAheadDays:1,visitAheadTime:'07:00',remindSilent:true,fontScale:1.5,autoBackup:false}, dietVal:3, stressVal:3};
 }
-function save(){localStorage.setItem(LS_KEY,JSON.stringify(state));scheduleAutoBackup();try{cloudSyncRecordsSoon();}catch(e){}try{agentSoon('save');}catch(e){}}
+let _srchIdx=null;
+function save(){_srchIdx=null;localStorage.setItem(LS_KEY,JSON.stringify(state));scheduleAutoBackup();try{cloudSyncRecordsSoon();}catch(e){}try{agentSoon('save');}catch(e){}}
 // 自動備份到 Google Drive：開啟且已設 Client ID 時，資料變更後自動（安靜）上傳；授權過一次後不再跳窗
 let _autoBackupTimer=null,_backupDirty=false,_backupInProgress=false;
 function scheduleAutoBackup(){
@@ -2927,6 +2928,13 @@ function answerQuery(q){ const ans=assistantAnswer(q); showAssistant(q,ans); set
 function assistantAnswer(q){
   const s=String(q||''); const L=(typeof labLatest==='function')?labLatest():{};
   const has=(...ks)=>ks.some(k=>s.toLowerCase().indexOf(k)>=0);
+  /* 查紀錄：「我去年做過哪些超音波」「上次開刀是什麼時候」→ 用全站搜尋回答 */
+  if(/做過|有沒有|什麼時候|哪些|幾次|上次|最近一次|吃過|開過/.test(s)&&/超音波|x光|X光|斷層|核磁|內視鏡|胃鏡|大腸鏡|病理|切片|手術|開刀|報告|檢查|用藥|藥/.test(s)&&typeof srchRun==='function'){
+    const keep=_srch; _srch={q:s.replace(/我|有沒有|做過|吃過|開過|哪些|什麼時候|幾次|上次|是|的|嗎|過|？|\?/g,' ').replace(/最近一次/,'最新'),cats:{},range:'all',from:'',to:'',sort:'desc',limit:60,ai:null,answer:''};
+    let r; try{ r=srchRun(); }catch(e){ r=null; } _srch=keep;
+    if(r&&r.hasQuery){ if(!r.rows.length)return '在你的紀錄裡找不到符合的資料。可以到搜尋頁換個關鍵字試試。';
+      const top=r.rows.slice(0,5).map(x=>(srchDay(x.date)||'日期不明')+' '+x.title).join('；');
+      return '找到 '+r.rows.length+' 筆。'+(r.rows.length>5?'最近的 5 筆是：':'')+top+'。完整內容請到搜尋頁查看。'; } }
   const fmtLab=(k,name)=>{ const x=L[k]; if(x==null)return name+'目前沒有紀錄，建議檢驗一次以便追蹤。'; const fl=labFlag(k,x.v); const sw=labStatusWord(k,x.v); const st=fl==='ok'?'在正常範圍':(fl==='crit'?sw+'，建議就醫':sw+'，需要留意'); return name+'最新是 '+x.v+(LAB_META[k]?LAB_META[k].unit:'')+'，'+st+'。'; };
   if(has('血壓')){ const sb=L.sbp,db=L.dbp; if(!sb)return '血壓目前沒有紀錄，建議量一次並記錄起來。'; return '你最近一次血壓是 '+sb.v+(db?' 分之 '+db.v:'')+'，'+(labFlag('sbp',sb.v)==='ok'?'在正常範圍':labStatusWord('sbp',sb.v)+'，需要留意')+'。'; }
   if(has('糖化','a1c','hba1c'))return fmtLab('hba1c','糖化血色素');
@@ -3660,7 +3668,7 @@ function crossFindings(){
   (state.reports||[]).forEach(r=>{
     const txt=(r.findings||'')+' '+(r.findingsZh||''); const m=txt.match(IMG_FLAG_RX); if(!m)return;
     const d=r.date?new Date(r.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'}):'';
-    push('warn','🩻','影像／病理發現需追蹤：'+r.name,(r.findingsZh||r.findings||'').slice(0,90),'關鍵字「'+m[0]+'」・'+d,'建議回診請醫師確認此發現是否需進一步檢查或定期追蹤（本比對僅為關鍵字提示，非診斷）。');
+    push('warn','🩻','影像／病理發現需追蹤：'+r.name,String(r.findingsZh||r.findings||'').slice(0,90),'關鍵字「'+m[0]+'」・'+d,'建議回診請醫師確認此發現是否需進一步檢查或定期追蹤（本比對僅為關鍵字提示，非診斷）。');
   });
   // 2) 照護缺口：長期用藥但缺近期對應監測
   const cls=medClasses(200);
@@ -4083,7 +4091,7 @@ function showConsentGate(){
       <a href="javascript:void(0)" onclick="openLegal('terms')" style="color:var(--acc);font-weight:700;">服務條款</a>。
     </div>
     <label style="display:flex;align-items:flex-start;gap:8px;font-size:.9rem;color:var(--g600);line-height:1.6;cursor:pointer;">
-      <input type="checkbox" id="consentChk" style="margin-top:3px;flex:none;"> 我已閱讀並同意上述<b>隱私權政策</b>與<b>服務條款</b>，並了解本 App 提供的資訊僅供衛教參考、非醫療診斷。</label>
+      <input type="checkbox" id="consentChk" style="margin-top:3px;flex:none;"><span style="flex:1;min-width:0;">我已閱讀並同意上述<b>隱私權政策</b>與<b>服務條款</b>，並了解本 App 提供的資訊僅供衛教參考、非醫療診斷。</span></label>
     <div class="row-btn" style="margin-top:14px;">
       <button class="btn bp" style="flex:1;" onclick="acceptConsent()">✅ 同意並開始</button>
     </div></div>`;
@@ -4375,7 +4383,7 @@ function buildHealthContext(){
   const ix=(typeof medInteractions==='function'?medInteractions():[]).filter(x=>x.sev!=='low').map(x=>{const pr=x.pairs[0];return pr[0].split(/[ （(]/)[0]+'×'+pr[1].split(/[ （(]/)[0]+'（'+x.why+'）';});
   if(ix.length)P.push('【用藥交互作用提醒】'+ix.join('；'));
   // 影像／病理（含中文）
-  const reps=(state.reports||[]).slice().sort((a,b)=>new Date(b.date||0)-new Date(a.date||0)).slice(0,6).map(x=>x.name+(x.date?'（'+new Date(x.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'})+'）':'')+'：'+((x.findingsZh||x.findings||'').slice(0,120)));
+  const reps=(state.reports||[]).slice().sort((a,b)=>new Date(b.date||0)-new Date(a.date||0)).slice(0,6).map(x=>x.name+(x.date?'（'+new Date(x.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'})+'）':'')+'：'+(String(x.findingsZh||x.findings||'').slice(0,120)));
   if(reps.length)P.push('【近期影像／病理報告】\n'+reps.join('\n'));
   // 手術
   const surs=(state.surgeries||[]).slice().sort((a,b)=>new Date(b.date||0)-new Date(a.date||0)).slice(0,10).map(s=>s.name+(s.date?'（'+new Date(s.date).getFullYear()+'）':''));
@@ -4661,7 +4669,7 @@ function buildDigestText(){
   const surs=(state.surgeries||[]).slice().sort((a,b)=>new Date(b.date||0)-new Date(a.date||0));
   if(surs.length){t+='\n【手術／處置史（'+surs.length+' 筆）】\n'+surs.slice(0,15).map(s=>(s.date?new Date(s.date).getFullYear()+' ':'')+s.name).join('、')+(surs.length>15?' …':'')+'\n';}
   const reps=(state.reports||[]).slice().sort((a,b)=>new Date(b.date||0)-new Date(a.date||0));
-  if(reps.length){t+='\n【影像／病理報告（'+reps.length+' 筆，近期）】\n'+reps.slice(0,6).map(r=>(r.date?new Date(r.date).getFullYear()+' ':'')+r.name+'：'+((r.findingsZh||r.findings||'').slice(0,60))).join('\n')+'\n';}
+  if(reps.length){t+='\n【影像／病理報告（'+reps.length+' 筆，近期）】\n'+reps.slice(0,6).map(r=>(r.date?new Date(r.date).getFullYear()+' ':'')+r.name+'：'+(String(r.findingsZh||r.findings||'').slice(0,60))).join('\n')+'\n';}
   const days=14,hb={};HABITS.forEach(h=>hb[h.id]=0);
   for(let i=0;i<days;i++){const key=new Date(Date.now()-i*86400000).toISOString().slice(0,10);if(state.habits[key])HABITS.forEach(h=>{if(state.habits[key][h.id])hb[h.id]++;});}
   t+='\n【近'+days+'天習慣達成】\n'+HABITS.map(h=>`${h.name}:${hb[h.id]}/${days}`).join('、')+'\n';
@@ -7159,7 +7167,7 @@ function renderMedScore(){
     chk('labileINR','服用 warfarin 且 INR 不穩定')+`</div>`);
   el.innerHTML=cards.join('')+`<div class="foot" style="text-align:left;padding:0 4px;">📚 依據：Goff DC 2013 ACC/AHA、Lindström & Tuomilehto 2003 FINDRISC、Inker 2021 CKD-EPI、Sterling 2006 FIB-4、Bedogni 2006 FLI、NCEP ATP III、Simental-Mendía 2008 TyG、Lloyd-Jones 2022 AHA Life’s Essential 8、Lip 2010 CHA₂DS₂-VASc、Pisters 2010 HAS-BLED、Koh 2001 OSTA、Angulo 2007 NAFLD Fibrosis Score、Wai 2003 APRI、Woolcott & Bergman 2018 RFM、Nathan 2008 ADAG（eAG）、Payne 1973 校正鈣。此頁為衛教參考、非醫療診斷；請以醫師判讀為準。</div>`;
 }
-const APP_VERSION='2026.12.11-search2';
+const APP_VERSION='2026.12.22-loop5';
 // 最簡易的雲端備份：叫出手機原生「分享」面板，讓使用者直接「儲存到雲端硬碟」（免任何設定、免 OAuth）；
 // 不支援分享（多為桌機）時自動退回下載檔案。本機資料照常保留，單機＋雲端共存。
 async function shareOrDownloadBackup(){
@@ -7539,7 +7547,7 @@ function condRules(c){
   });
   // 18 影像追蹤
   rule(()=>{ const imgs=(state.reports||[]).filter(r=>IMG_FLAG_RX.test((r.findings||'')+' '+(r.findingsZh||''))); if(!imgs.length)return null;
-    const ev=imgs.slice(0,4).map(r=>E('img',(r.name||'影像報告')+(r.date?'（'+String(r.date).slice(0,10)+'）':'')+'：'+((r.findingsZh||r.findings||'').slice(0,50)),.3));
+    const ev=imgs.slice(0,4).map(r=>E('img',(r.name||'影像報告')+(r.date?'（'+String(r.date).slice(0,10)+'）':'')+'：'+(String(r.findingsZh||r.findings||'').slice(0,50)),.3));
     return {id:'imaging',name:'影像／病理報告有需追蹤的發現（'+imgs.length+' 份）',icon:'🩻',status:'possible',ev,miss:[],spec:'原開單科別',next:'帶報告回診，請醫師確認是否需追蹤或進一步檢查（本比對僅是關鍵字提示）。'};
   });
   return R;
@@ -7843,6 +7851,8 @@ let _srch={q:'',cats:{},range:'all',from:'',to:'',sort:'desc',limit:60,ai:null,a
 function srchDay(d){ if(!d)return ''; if(/^\d{4}-\d{2}-\d{2}$/.test(String(d)))return String(d); const t=new Date(d); if(isNaN(t))return String(d).slice(0,10);
   return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0'); }
 function srchIndex(){
+  const key=['labs','meds','surgeries','dx','screen','reports'].map(k=>(state[k]||[]).length).join('.');
+  if(_srchIdx&&_srchIdx.key===key)return _srchIdx.rows;
   const R=[]; const L=k=>LAB_META[k]?LAB_META[k].label:k, U=k=>LAB_META[k]?LAB_META[k].unit:'';
   (state.labs||[]).forEach(e=>{ const v=e.values||{}; const keys=Object.keys(v); const ex=(e.extra||[]);
     const parts=keys.map(k=>({k,t:L(k)+' '+v[k]+' '+U(k),flag:(typeof labFlag==='function')?labFlag(k,parseFloat(v[k])):'ok'}));
@@ -7855,7 +7865,8 @@ function srchIndex(){
   (state.surgeries||[]).forEach(s=>R.push({cat:'sur',id:s.id,date:s.date,title:s.name||'手術／處置',detail:[s.dx&&'診斷 '+s.dx,s.hospital].filter(Boolean).join('・'),blob:(srchDay(s.date)+' '+[s.name,s.dx,s.hospital,'手術 處置 開刀'].join(' ')).toLowerCase(),open:"go('surgery');setTimeout(()=>openSurEditor('"+s.id+"'),80)"}));
   (state.dx||[]).forEach(d=>R.push({cat:'dx',id:d.id,date:d.date,title:(d.name||'診斷')+(d.code?'（'+d.code+'）':''),detail:d.hospital||'',blob:(srchDay(d.date)+' '+[d.name,d.code,d.hospital,'診斷 病史 就醫 icd'].join(' ')).toLowerCase(),open:"go('dx');setTimeout(()=>openDxEditor('"+d.id+"'),80)"}));
   (state.screen||[]).forEach(x=>{ const res=x.result==='pos'?'陽性':x.result==='neg'?'陰性':(x.result||''); R.push({cat:'scr',id:x.id,date:x.date,title:(x.label||x.test||'篩檢')+(res?'：'+res:''),detail:[x.raw,x.hospital].filter(Boolean).join('・'),blob:(srchDay(x.date)+' '+[x.label,x.test,res,x.result,x.raw,x.hospital,'篩檢'].join(' ')).toLowerCase(),open:"go('dx');setTimeout(()=>openScrEditor('"+x.id+"'),80)"}); });
-  (state.reports||[]).forEach(r=>R.push({cat:'rpt',id:r.id,date:r.date,title:r.name||'影像／病理報告',detail:[r.hospital].filter(Boolean).join(''),text:(r.findingsZh||'')+(r.findingsZh&&r.findings?'\n':'')+(r.findings||''),blob:(srchDay(r.date)+' '+[r.name,r.findings,r.findingsZh,r.hospital,'影像 病理 報告 超音波 內視鏡 x光 ct mri'].join(' ')).toLowerCase(),open:"go('reports');setTimeout(()=>openRptEditor('"+r.id+"'),80)"}));
+  (state.reports||[]).forEach(r=>R.push({cat:'rpt',id:r.id,date:r.date,title:r.name||'影像／病理報告',detail:[r.hospital].filter(Boolean).join(''),text:(r.findingsZh||'')+(r.findingsZh&&r.findings?'\n':'')+(r.findings||''),blob:(srchDay(r.date)+' '+[r.name,r.findings,r.findingsZh,r.hospital,'影像 病理 報告'].join(' ')).toLowerCase(),open:"go('reports');setTimeout(()=>openRptEditor('"+r.id+"'),80)"}));
+  _srchIdx={key,rows:R};
   return R;
 }
 /* 同義詞／口語詞 → 實際欄位用字（本機運作，不需金鑰）*/
@@ -8017,8 +8028,8 @@ function renderSearch(keepInput){
   const chip=(on,t,fn)=>`<button class="btn ${on?'bp':'bg'}" style="font-size:.76rem;padding:4px 10px;" onclick="${fn}">${t}</button>`;
   const rg=[['all','全部時間'],['m1','近 1 個月'],['m3','近 3 個月'],['m6','近 6 個月'],['y1','近 1 年'],['y3','近 3 年'],['custom','自訂']];
   el.innerHTML=`<div class="card"><div class="ct">🔍 搜尋醫藥紀錄</div>
-    <input class="fi" id="srchInput" type="search" placeholder="藥名、檢驗項目、手術、診斷、報告內容…" value="${esc(_srch.q)}" oninput="_srch.q=this.value;_srch.ai=null;_srch.answer='';_srch.limit=60;renderSearchResults()" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();srchAI();}" style="margin-bottom:6px;"><button class="btn bp" style="width:100%;margin-bottom:8px;" onclick="srchAI()">🤖 智慧搜尋${aiHasKey(state.settings)?'':'（需 API Key）'}</button>
-    <div class="hint" style="line-height:1.7;margin-bottom:8px;">一般搜尋即打即找（已認得口語：今年、去年、上個月、最近三個月、異常、最新；也認得「血糖＝糖化血色素／空腹血糖／降血糖藥」這類同義詞）。按「智慧搜尋」或 Enter 讓 AI 理解整句話，例如：<a href="#" onclick="srchQuick('去年有沒有做過超音波');srchAI();return false;">去年有沒有做過超音波</a>、<a href="#" onclick="srchQuick('最近半年糖尿病相關的藥和檢驗');srchAI();return false;">最近半年糖尿病相關的藥和檢驗</a>。也可混合關鍵字與日期，用空白分開：<a href="#" onclick="srchQuick('HbA1c 2025');return false;">HbA1c 2025</a>、<a href="#" onclick="srchQuick('超音波 114年');return false;">超音波 114年</a>、<a href="#" onclick="srchQuick('降血壓 3月');return false;">降血壓 3月</a>、<a href="#" onclick="srchQuick('手術');return false;">手術</a>、<a href="#" onclick="srchQuick('陽性');return false;">陽性</a></div>
+    <input class="fi" id="srchInput" type="search" placeholder="藥名、檢驗項目、手術、診斷、報告內容…" value="${esc(_srch.q)}" oninput="_srch.q=this.value;_srch.ai=null;_srch.answer='';_srch.limit=60;clearTimeout(window._srchT);window._srchT=setTimeout(renderSearchResults,120)" onkeydown="if(event.key==='Enter'){event.preventDefault();this.blur();srchAI();}" style="margin-bottom:6px;"><button class="btn bp" style="width:100%;margin-bottom:8px;" onclick="srchAI()">🤖 智慧搜尋${aiHasKey(state.settings)?'':'（需 API Key）'}</button>
+    <div class="hint" style="line-height:1.8;margin-bottom:8px;">打字即找，認得「去年、最近三個月、異常、最新」與同義詞。整句話請按上方智慧搜尋。<br>試試：<a href="#" onclick="srchQuick('HbA1c 2025');return false;">HbA1c 2025</a>・<a href="#" onclick="srchQuick('超音波 114年');return false;">超音波 114年</a>・<a href="#" onclick="srchQuick('血糖 異常');return false;">血糖 異常</a>・<a href="#" onclick="srchQuick('手術');return false;">手術</a>・<a href="#" onclick="srchQuick('去年有沒有做過超音波');srchAI();return false;">去年有沒有做過超音波</a></div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;">${SRCH_CATS.map(c=>chip(_srch.cats[c.k],c.icon+' '+c.label,"srchToggleCat('"+c.k+"')")).join('')}</div>
     <div style="display:flex;flex-wrap:wrap;gap:6px;">${rg.map(r=>chip(_srch.range===r[0],r[1],"srchSet('range','"+r[0]+"')")).join('')}</div>
     ${_srch.range==='custom'?`<div style="display:flex;gap:8px;align-items:center;margin-top:8px;"><input class="fi" type="date" value="${esc(_srch.from)}" onchange="srchSet('from',this.value)" style="flex:1;"><span>～</span><input class="fi" type="date" value="${esc(_srch.to)}" onchange="srchSet('to',this.value)" style="flex:1;"></div>`:''}
