@@ -130,9 +130,9 @@ td.num{font-variant-numeric:tabular-nums;font-weight:600;}
   display:flex;align-items:center;justify-content:center;font-size:.9rem;transition:all .15s;background:#fff;color:transparent;}
 .check.on{background:var(--ok);border-color:var(--ok);color:#fff;}
 .streak{font-size:.72rem;font-weight:700;color:var(--warn);}
-.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(80px);
+.toast{position:fixed;bottom:calc(96px + env(safe-area-inset-bottom,0px));width:max-content;max-width:88vw;box-sizing:border-box;left:50%;transform:translateX(-50%) translateY(200px);pointer-events:none;
   background:var(--g900);color:#fff;padding:11px 20px;border-radius:24px;font-size:.83rem;font-weight:600;
-  z-index:999;opacity:0;transition:all .3s;box-shadow:0 4px 20px rgba(0,0,0,.3);}
+  z-index:1100;opacity:0;transition:all .3s;box-shadow:0 4px 20px rgba(0,0,0,.3);}
 .toast.show{transform:translateX(-50%) translateY(0);opacity:1;}
 .ai-out{white-space:pre-wrap;font-size:.83rem;line-height:1.6;color:var(--g700);background:var(--g50);
   border-radius:10px;padding:13px;margin-top:10px;}
@@ -509,7 +509,27 @@ body{ background:#eef2f6;
 .cop-item .cop-ic{ font-size:1.15rem; line-height:1; flex:0 0 auto; }
 .cop-item .cop-tx{ flex:1; min-width:0; font-size:.9rem; font-weight:600; color:#1f2d3d; line-height:1.45; }
 .cop-item .cop-cta{ flex:0 0 auto; font-size:.78rem; font-weight:800; color:#0d9488; white-space:nowrap; }
-.cop-item.crit .cop-cta{ color:#ef4444; } .cop-item.warn .cop-cta{ color:#d97706; }
+.cop-item.crit .cop-cta{ color:#b91c1c; } .cop-item.warn .cop-cta{ color:#b45309; }
+.copilot-card .cop-hdr{ flex-wrap:wrap; }
+.copilot-card .cop-hi{ flex:1 1 100%; }
+.cop-main{ display:block; width:100%; text-align:left; border:none; font:inherit; cursor:pointer; border-radius:16px; padding:14px 16px; background:#f0f9ff; border-left:5px solid #0284c7; }
+.cop-main.warn{ background:#fffbeb; border-color:#d97706; } .cop-main.crit{ background:#fef2f2; border-color:#dc2626; }
+.cop-main .cm-k{ font-size:.74rem; font-weight:800; color:#475569; }
+.cop-main .cm-t{ font-size:1.05rem; font-weight:800; color:#0f2540; line-height:1.5; margin:4px 0 6px; }
+.cop-main .cm-c{ font-size:.84rem; font-weight:800; color:#0f766e; }
+.cop-rest>summary{ cursor:pointer; font-size:.82rem; font-weight:700; color:#0f766e; padding:10px 2px; min-height:44px; box-sizing:border-box; }
+.cop-rest .cop-list{ padding-bottom:4px; }
+.cop-quick{ display:flex; gap:8px; margin-top:10px; } .cop-quick .btn{ flex:1; min-height:46px; }
+.dash-more>summary{ cursor:pointer; list-style:none; display:flex; align-items:center; justify-content:space-between; gap:8px; font-weight:800; font-size:.95rem; color:#0f2540; min-height:44px; }
+.dash-more>summary::-webkit-details-marker{ display:none; }
+.dash-more>summary::after{ content:'▾'; color:#64748b; } .dash-more[open]>summary::after{ content:'▴'; }
+.dash-more>summary .hint{ margin-left:auto; }
+.dash-more-body{ margin:10px -8px 0; }
+.dash-more-body>.card,.dash-more-body>div>.card{ box-shadow:none; }
+.autorem-line{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.autorem-line>.btn{ flex:1; } .autorem-line>div{ flex:1 1 100%; font-size:.86rem; font-weight:700; color:#1d4ed8; line-height:1.5; }
+button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visible,input:focus-visible,select:focus-visible{ outline:3px solid #2563eb; outline-offset:2px; }
+@media (prefers-reduced-motion:reduce){ *{ animation-duration:.01ms!important; animation-iteration-count:1!important; transition-duration:.01ms!important; } }
 .copilot-card .cop-ok{ font-size:.9rem; font-weight:600; color:#059669; background:#ecfdf5; border-radius:12px; padding:11px 12px; }
 /* 每日健康任務圈 ＋ 進步回顧 */
 .tasks-card{ background:linear-gradient(160deg,#fff7ed 0%,#ffffff 48%); border:1px solid #fde4c8; }
@@ -541,15 +561,11 @@ body{ background:#eef2f6;
 .recap-row .recap-ic{ font-size:1.2rem; line-height:1.3; flex:0 0 auto; }
 .recap-row b{ font-size:.9rem; color:#0f2540; }
 /* 語音朗讀浮動按鈕 */
-.voice-fab{ position:fixed; right:14px; bottom:calc(72px + env(safe-area-inset-bottom,0px)); z-index:360;
-  width:52px; height:52px; border-radius:50%; border:none; cursor:pointer; font-size:1.5rem;
-  background:linear-gradient(135deg,#2563eb,#1d4ed8); color:#fff; box-shadow:0 6px 18px rgba(37,99,235,.45); }
+.navacts{ margin-left:auto; align-self:flex-start; display:flex; gap:8px; }
+.navact{ width:46px; height:46px; border-radius:50%; border:1px solid rgba(15,37,64,.12); background:#fff; font-size:20px; line-height:1; cursor:pointer; box-shadow:0 4px 12px rgba(15,37,64,.16); }
 .voice-fab.speaking{ background:linear-gradient(135deg,#ef4444,#dc2626); animation:voicePulse 1s ease-in-out infinite; }
 @keyframes voicePulse{ 0%,100%{ box-shadow:0 0 0 0 rgba(239,68,68,.5); } 50%{ box-shadow:0 0 0 10px rgba(239,68,68,0); } }
 /* 語音提問麥克風按鈕 */
-.mic-fab{ position:fixed; right:14px; bottom:calc(132px + env(safe-area-inset-bottom,0px)); z-index:360;
-  width:52px; height:52px; border-radius:50%; border:none; cursor:pointer; font-size:1.4rem;
-  background:linear-gradient(135deg,#7c3aed,#6d28d9); color:#fff; box-shadow:0 6px 18px rgba(124,58,237,.45); }
 .mic-fab.listening{ background:linear-gradient(135deg,#ef4444,#dc2626); animation:voicePulse 1s ease-in-out infinite; }
 .asst-q{ font-size:.85rem; color:#6b7785; margin:2px 0 8px; }
 .asst-a{ font-size:1rem; line-height:1.7; color:#0f2540; background:#f5f3ff; border:1px solid #ddd6fe; border-radius:12px; padding:12px; }
@@ -593,7 +609,11 @@ body{ background:#eef2f6;
     <button class="nav-toggle" onclick="toggleNav()"><span id="navIcon">☰</span> 選單</button>
     <span class="nav-current" id="navCurrent">📊 總覽</span>
   </div>
-  <button class="nav-toggle" style="margin-left:auto;align-self:flex-start;padding:10px 15px;" onclick="go('search')" title="搜尋用藥、檢驗、手術、報告" aria-label="搜尋">🔍</button>
+  <div class="navacts">
+    <button id="micFab" class="navact mic-fab" onclick="askAssistant()" title="用說的問健康問題（例如：我的血壓如何）" aria-label="語音提問健康助理">🎤</button>
+    <button id="voiceFab" class="navact voice-fab" onclick="speakScreen()" title="唸出這一頁的重點（再按一次停止）" aria-label="語音朗讀本頁重點">🔊</button>
+    <button class="navact" onclick="go('search')" title="搜尋用藥、檢驗、手術、報告" aria-label="搜尋">🔍</button>
+  </div>
 </div>
 <div class="nav" id="navMenu">
   <div class="nt active" data-sec="dash">🏠 總覽</div>
@@ -610,28 +630,11 @@ body{ background:#eef2f6;
 
 <!-- ========== DASHBOARD ========== -->
 <div class="sec active" id="sec-dash">
-  <div id="installBanner" class="card" style="display:none;background:linear-gradient(135deg,#0d9488,#14b8a6);color:#fff;border:none;">
-    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-      <div style="font-size:2rem;line-height:1;">📲</div>
-      <div style="flex:1;min-width:180px;">
-        <div style="font-weight:800;font-size:1.02rem;">安裝單機版到手機</div>
-        <div style="font-size:.82rem;opacity:.95;line-height:1.5;margin-top:2px;">像 App 一樣有圖示、<b>可離線使用</b>、<b>資料存在你手機裡</b>。</div>
-      </div>
-      <button class="btn" style="background:#fff;color:#0d9488;font-weight:800;white-space:nowrap;" onclick="installStandalone()">📲 安裝</button>
-      <button class="btn" style="background:transparent;color:#fff;border:1px solid rgba(255,255,255,.6);padding:6px 10px;" onclick="dismissInstallBanner()" title="不再顯示">✕</button>
-    </div>
-  </div>
-  <div id="dashAdvisor"></div>
-  <div id="dashAutoRem"></div>
-  <div id="dashCondition"></div>
   <div id="dashCopilot"></div>
-  <div id="dashBrief"></div>
-  <div id="dashTasks"></div>
-  <div id="dashTip"></div>
-  <div id="dashEdu"></div>
-  <div id="dashMetrics"></div>
+  <div id="dashAutoRem"></div>
   <div id="dashRemindDue"></div>
-  <div id="dashReminders"></div>
+  <div id="dashCondition"></div>
+  <div id="dashTasks"></div>
   <div id="dashEmpty" class="card empty">
     <div class="em">🫀</div>
     <div style="font-weight:700;font-size:1rem;margin-bottom:6px;">歡迎使用 LifeSpan 健康預測</div>
@@ -651,6 +654,7 @@ body{ background:#eef2f6;
       </div>
     </div>
 
+    <details class="card dash-more" id="scoreMore"><summary><span>📐 分數怎麼來的</span><span class="hint" id="scoreMoreSub"></span></summary><div class="dash-more-body">
     <div class="card">
       <div class="ct">⏳ 生理年齡 vs 實際年齡</div>
       <div class="age-vs">
@@ -689,8 +693,27 @@ body{ background:#eef2f6;
       </div>
       <div id="dashBars"></div>
     </div>
+    </div></details>
   </div>
+  <details class="card dash-more" id="dashExtra"><summary><span>📚 今日衛教、量測與全部提醒</span></summary><div class="dash-more-body">
+    <div id="dashEdu"></div>
+    <div id="dashTip"></div>
+    <div id="dashMetrics"></div>
+    <div id="dashReminders"></div>
+    <div id="dashAdvisor"></div>
+  </div></details>
 
+  <div id="installBanner" class="card" style="display:none;background:linear-gradient(135deg,#0d9488,#14b8a6);color:#fff;border:none;">
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+      <div style="font-size:2rem;line-height:1;">📲</div>
+      <div style="flex:1;min-width:180px;">
+        <div style="font-weight:800;font-size:1.02rem;">安裝單機版到手機</div>
+        <div style="font-size:.82rem;opacity:.95;line-height:1.5;margin-top:2px;">像 App 一樣有圖示、<b>可離線使用</b>、<b>資料存在你手機裡</b>。</div>
+      </div>
+      <button class="btn" style="background:#fff;color:#0d9488;font-weight:800;white-space:nowrap;" onclick="installStandalone()">📲 安裝</button>
+      <button class="btn" style="background:transparent;color:#fff;border:1px solid rgba(255,255,255,.6);padding:6px 10px;" onclick="dismissInstallBanner()" title="不再顯示">✕</button>
+    </div>
+  </div>
   <div class="homegrid">
     <div class="hg" onclick="go('eval')"><div class="ic">📊</div><div class="lb">數據與評分</div></div>
     <div class="hg" onclick="go('records')"><div class="ic">🗂️</div><div class="lb">醫藥紀錄</div></div>
@@ -699,7 +722,7 @@ body{ background:#eef2f6;
     <div class="hg" onclick="go('foot')"><div class="ic">🦶</div><div class="lb">走路訓練</div></div>
     <div class="hg" onclick="go('settings')"><div class="ic">⚙️</div><div class="lb">設定</div></div>
     <div class="hg" onclick="go('qa')"><div class="ic">💬</div><div class="lb">健康 Q&amp;A</div></div>
-    <div class="hg" onclick="toggleNav()"><div class="ic">➕</div><div class="lb">更多功能</div></div>
+    <div class="hg" onclick="go('search')"><div class="ic">🔍</div><div class="lb">搜尋紀錄</div></div>
   </div>
   <div id="dashStreak"></div>
 </div>
@@ -2374,6 +2397,7 @@ function renderDash(){
   else if(diff>=1){av.textContent=`⚠️ 您的身體比實際年齡老化約 ${diff} 歲，可透過改善生活型態逆轉`;av.style.color='#ef4444';}
   else{av.textContent='生理年齡與實際年齡相當';av.style.color='var(--g600)';}
 
+  document.getElementById('scoreMoreSub').textContent='生理年齡 '+r.bio+' 歲';
   document.getElementById('lifeExp').textContent=r.life;
   document.getElementById('lifeRange').textContent=`${Math.round((r.life-3)*10)/10}–${Math.round((r.life+3)*10)/10}`;
   document.getElementById('potentialGain').textContent=r.potential;
@@ -2664,7 +2688,7 @@ function copilotItems(){
     const overdue=due.filter(d=>d.state==='overdue').length;
     if(due.length)items.push({lvl:overdue?'warn':'info',icon:'⏰',
       text:(overdue?`${overdue} 項提醒逾期`:'')+(overdue&&due.length>overdue?'，':'')+(due.length>overdue?`今天還有 ${due.length-overdue} 項提醒`:(overdue?'':`今天有 ${due.length} 項提醒`)),
-      fn:"go('remind')",cta:'查看'});
+      fn:"go('remind')",cta:'查看',due:true});
   }catch(e){}
   // 2a) 🧬 健康代理人「現在先做這 3 件事」（已整合檢驗／用藥／病史／症狀／趨勢…）
   try{ const cl=computeConditions(); const stLvl={urgent:'crit',likely:'warn'};
@@ -2680,9 +2704,9 @@ function copilotItems(){
     if(worse.length)items.push({lvl:'warn',icon:'📈',text:'惡化趨勢：'+worse.slice(0,3).map(k=>LAB_META[k]?LAB_META[k].label:k).join('、'),fn:"go('trend')",cta:'看趨勢'});
   }catch(e){}
   // 3b) 主動項目：和自己平常比、藥快用完、快回診、每週計畫、備份
-  try{ const u=vitalsUnusual(); if(u.length)items.push({lvl:'warn',icon:'🩺',text:'和你平常不同：'+u.slice(0,2).map(x=>x.name+'近一週平均 '+x.avg+'（平常 '+x.base+'）').join('、'),fn:'openQuickLog()',cta:'再量一次'}); }catch(e){}
-  try{ const m=medRunOut(); if(m.length)items.push({lvl:m[0].left<=3?'warn':'info',icon:'💊',text:m[0].name.slice(0,18)+(m.length>1?' 等 '+m.length+' 種藥':'')+(m[0].left>0?'約 '+m[0].left+' 天後用完':'可能已用完')+'，該領藥了（已領可忽略）',fn:"go('meds')",cta:'看用藥'}); }catch(e){}
-  try{ const v=visitSoon(); if(v)items.push({lvl:'warn',icon:'🏥',text:(v.n===0?'今天':v.n+' 天後')+'回診，給醫師看的準備單已經整理好',fn:'showDoctorSheet()',cta:'打開'}); }catch(e){}
+  try{ const u=vitalsUnusual(); if(u.length)items.push({lvl:'warn',icon:'🩺',pri:2,text:'和你平常不同：'+u.slice(0,2).map(x=>x.name+'近一週平均 '+x.avg+'（平常 '+x.base+'）').join('、'),fn:'openQuickLog()',cta:'再量一次'}); }catch(e){}
+  try{ const m=medRunOut(); if(m.length)items.push({lvl:m[0].left<=3?'warn':'info',icon:'💊',pri:1,text:m[0].name.slice(0,18)+(m.length>1?' 等 '+m.length+' 種藥':'')+(m[0].left>0?'約 '+m[0].left+' 天後用完':'可能已用完')+'，該領藥了（已領可忽略）',fn:"go('meds')",cta:'看用藥'}); }catch(e){}
+  try{ const v=visitSoon(); if(v)items.push({lvl:'warn',icon:'🏥',pri:0,text:(v.n===0?'今天':v.n+' 天後')+'回診，給醫師看的準備單已經整理好',fn:'showDoctorSheet()',cta:'打開'}); }catch(e){}
   try{ const w=agentWeek(); if(!w.seen)items.push({lvl:'info',icon:w.focus.icon,text:'本週重點：'+w.focus.text,fn:'weeklyRecap()',cta:'看計畫'}); }catch(e){}
   try{ const b=backupAge(), n=(state.labs||[]).length+(state.meds||[]).length; if(n>=20&&!(state.settings.autosync||state.settings.autoBackup)&&(b==null||b>30))items.push({lvl:'info',icon:'💾',text:b==null?'資料還沒有備份過，手機遺失就找不回來':'已 '+b+' 天沒有備份',fn:'quickBackup()',cta:'備份'}); }catch(e){}
   // 4) 量測缺口：關鍵生理值久未記錄
@@ -2697,7 +2721,8 @@ function copilotItems(){
     if(alert.length)items.push({lvl:'warn',icon:'🎗️',text:'篩檢異常待追蹤：'+alert[0].label,fn:"go('advisor')",cta:'看說明'});
     else if(due.length)items.push({lvl:'info',icon:'🎗️',text:'建議篩檢 '+due.length+' 項：'+due.slice(0,2).map(x=>x.label.replace(/（.*?）/g,'')).join('、')+(due.length>2?'…':''),fn:"go('advisor')",cta:'看時程'});
   } }catch(e){}
-  items.sort((a,b)=>rank[a.lvl]-rank[b.lvl]);
+  // 同等級內：有期限的（回診、領藥）先，其餘依加入順序
+  const pr=x=>x.pri==null?5:x.pri; items.sort((a,b)=>rank[a.lvl]-rank[b.lvl]||pr(a)-pr(b));
   return items;
 }
 function renderCopilot(){
@@ -2713,17 +2738,20 @@ function renderCopilot(){
     if(prev&&prev!==tier.tier){ const zh={red:'紅燈',yellow:'黃燈',green:'綠燈'}; changeNote=`<div class="cop-change">🔔 燈號由 ${zh[prev]||prev} 變為 <b>${zh[tier.tier]}</b></div>`; }
     localStorage.setItem('ls_copilotTier',tier.tier);
   }catch(e){}
-  const items=copilotItems();
-  const list=items.length
-    ? items.map(x=>`<button class="cop-item ${x.lvl}" onclick="${x.fn}"><span class="cop-ic">${x.icon}</span><span class="cop-tx">${esc(x.text)}</span><span class="cop-cta">${x.cta} ›</span></button>`).join('')
-    : `<div class="cop-ok">✅ 今天沒有待辦與警訊，維持得很好，繼續保持！</div>`;
+  const all=copilotItems(), items=all.filter(x=>!x.due), main=items[0], rest=items.slice(1,6), hidden=Math.max(0,items.length-6);   // 今日提醒已有自己的卡（可直接按完成）
+  const row=x=>`<button class="cop-item ${x.lvl}" onclick="${x.fn}"><span class="cop-ic">${x.icon}</span><span class="cop-tx">${esc(x.text)}</span><span class="cop-cta">${x.cta} ›</span></button>`;
+  const wasOpen=!!el.querySelector('.cop-rest[open]');
+  const body=main
+    ? `<button class="cop-main ${main.lvl}" onclick="${main.fn}"><div class="cm-k">${main.lvl==='crit'?'請優先處理':'今天先做這件'}</div><div class="cm-t">${main.icon} ${esc(main.text)}</div><div class="cm-c">${main.cta} ›</div></button>`+
+      (rest.length?`<details class="cop-rest"${wasOpen||rest[0].lvl==='crit'?' open':''}><summary>${rest.some(x=>x.lvl!=='info')?'還有 '+rest.length+' 項可以留意':'還有 '+rest.length+' 項，不急'}</summary><div class="cop-list">${rest.map(row).join('')}${hidden?`<button class="cop-item" onclick="go('advisor')"><span class="cop-tx">另有 ${hidden} 項較次要</span><span class="cop-cta">全部 ›</span></button>`:''}</div></details>`:'')
+    : all.length?`<div class="cop-ok">✅ 除了下方的今日提醒，沒有其他需要處理的事。</div>`:`<div class="cop-ok">✅ 今天沒有待辦與警訊，維持得很好，繼續保持！</div>`;
   el.innerHTML=`<div class="card copilot-card">
-    <div class="cop-hdr"><span class="cop-hi">${hi}，今天的健康重點</span>
-      <button class="tip-btn" onclick="event.stopPropagation();speakDailyBrief()" title="唸出今天的重點">🔊 播放</button>
-      <span class="tier-pill" role="button" tabindex="0" title="查看${tier.label}項目" style="background:${tier.bg};color:${tier.color};cursor:pointer;" onclick="event.stopPropagation();showHealthAlert(true);">${tier.emoji} ${tier.label} ›</span></div>
+    <div class="cop-hdr"><span class="cop-hi">${hi}</span>
+      <span class="tier-pill" role="button" tabindex="0" title="查看${tier.label}項目" style="background:${tier.bg};color:${tier.color==='#d97706'?'#92400e':tier.color};cursor:pointer;" onclick="event.stopPropagation();showHealthAlert(true);">${tier.emoji} ${tier.label} ›</span>
+      <button class="tip-btn" onclick="event.stopPropagation();speakDailyBrief()" title="唸出今天的重點">🔊 播放</button></div>
     ${changeNote}
-    <div class="cop-list">${list}</div>
-    <details style="margin-top:6px;"><summary class="hint" style="cursor:pointer;">🗒️ 語音稿（與播放同一份）</summary><div class="brief-body">${dailyBriefParts().map(p=>`<div class="brief-line">${esc(p)}</div>`).join('')}</div></details>
+    ${body}
+    <div class="cop-quick"><button class="btn bp" onclick="openQuickLog()">✏️ 快速記錄</button><button class="btn bg" onclick="weeklyRecap()">📅 本週計畫</button></div>
   </div>`;
 }
 /* ===== 每日健康任務圈 ＋ 進步回顧（整合現有 habits／history／goals，形成每日回訪循環）===== */
@@ -2756,7 +2784,11 @@ function renderDashTasks(){
   if(!hasData){ el.innerHTML=''; return; }
   const tt=taskToday(), pct=tt.total?Math.round(tt.done/tt.total*100):0, streak=dailyTaskStreak();
   const tk=todayKey(), today=(state.habits&&state.habits[tk])||{};
-  const chips=HABITS.map(h=>{const on=!!today[h.id];return `<button class="habit-chip${on?' on':''}" onclick="toggleDashHabit('${h.id}')"><span class="hc-ic">${h.icon}</span><span class="hc-nm">${esc(h.name)}</span>${on?'<span class="hc-ck">✓</span>':''}</button>`;}).join('');
+  const HB=HABITS;
+  const chipOf=h=>{const on=!!today[h.id];return `<button class="habit-chip${on?' on':''}" onclick="toggleDashHabit('${h.id}')"><span class="hc-ic">${h.icon}</span><span class="hc-nm">${esc(h.name)}</span>${on?'<span class="hc-ck">✓</span>':''}</button>`;};
+  const undone=HB.filter(h=>!today[h.id]), show=undone.slice(0,3), other=HB.filter(h=>show.indexOf(h)<0), tOpen=!!el.querySelector('.cop-rest[open]');
+  const chips=show.map(chipOf).join('');
+  const more=other.length?`<details class="cop-rest"${tOpen?' open':''}><summary>其他 ${other.length} 項（已完成 ${other.filter(h=>today[h.id]).length}）</summary><div class="habit-chips">${other.map(chipOf).join('')}</div></details>`:'';
   const badges=earnedBadges();
   const badgeRow=badges.length
     ? `<div class="badge-row">${badges.slice(0,4).map(b=>`<span class="badge-chip">${b.icon} ${esc(b.label)}</span>`).join('')}</div>`
@@ -2784,7 +2816,7 @@ function renderDashTasks(){
       <button class="tip-btn" style="align-self:flex-start;" onclick="shareAchievement()">📤 分享</button>
     </div>
     ${prog}
-    <div class="habit-chips">${chips}</div>
+    <div class="habit-chips">${chips}</div>${more}
     ${walkRing}
     ${badgeRow}
   </div>`;
@@ -2920,11 +2952,8 @@ function renderDashAutoRem(){
   const batch=state._autoRemBatch||[];
   const items=batch.length?(state.reminders||[]).filter(r=>batch.indexOf(r.id)>=0):[];
   if(!items.length){ el.innerHTML=''; return; }
-  el.innerHTML=`<div class="card autorem-card">
-    <div class="autorem-hdr">🤖 已自動為你排定 ${items.length} 項追蹤提醒</div>
-    <div class="autorem-list">${items.map(r=>`<div>• ${esc(r.title)}（${esc(r.startDate)}）</div>`).join('')}</div>
-    <div class="row-btn" style="margin-top:10px;gap:6px;"><button class="btn bg" style="flex:1;" onclick="ackAutoSchedule();go('remind')">查看</button><button class="btn bg" style="flex:1;" onclick="undoAutoSchedule()">撤銷</button><button class="btn bg" style="flex:1;" onclick="ackAutoSchedule()">知道了</button></div>
-  </div>`;
+  el.innerHTML=`<div class="card autorem-card autorem-line"><div>🤖 已幫你排好 ${items.length} 項追蹤：${esc(items.map(r=>r.title.replace(/^[^：]*：/,'').replace(/（.*$/,'')).join('、'))}</div>
+    <button class="btn bg" style="min-height:44px;" onclick="undoAutoSchedule()">撤銷</button><button class="btn bg" style="min-height:44px;" onclick="ackAutoSchedule()">知道了</button></div>`;
 }
 /* ===== 雙向語音助理：語音（或文字）提問 → 語音＋文字回答（免金鑰、本機規則）===== */
 function askAssistant(){
@@ -3074,6 +3103,7 @@ function renderDashTip(){
         <button class="tip-btn" onclick="weeklyRecap()" title="查看本週回顧">📅 本週回顧</button>
       </div></div>
     <div class="tip-body">${tip?esc(tip.t):''}</div>
+    <details style="margin-top:6px;"><summary class="hint" style="cursor:pointer;">🗒️ 語音稿（與播放同一份）</summary><div class="brief-body">${dailyBriefParts().map(p=>`<div class="brief-line">${esc(p)}</div>`).join('')}</div></details>
   </div>`;
 }
 /* ===== 今日衛教（依狀況挑選的深度主題；可展開、可語音朗讀）===== */
@@ -3173,10 +3203,9 @@ function weeklyRecap(){
   if(did.length)rows.push(`<div class="recap-row"><span class="recap-ic">🤖</span><div><b>健康代理人這週做了</b><div class="hint">${did.join('、')}</div></div></div>`);
   const ga=walkGoalAdvice(); if(ga)rows.push(`<div class="recap-row"><span class="recap-ic">👟</span><div style="flex:1;"><b>走路目標建議 ${ga.from.toLocaleString()} → ${ga.to.toLocaleString()} 步</b><div class="hint">${esc(ga.why)}</div><button class="btn bg" style="margin-top:6px;min-height:40px;" onclick="acceptWalkGoal(${ga.to})">採用這個目標</button></div></div>`);
   const wkPlan=agentWeek(), focus=wkPlan.focus.text; if(!wkPlan.seen){ wkPlan.seen=true; save(); try{renderCopilot();}catch(e){} }
-  rows.push(`<div class="recap-row" style="background:#eff6ff;border-radius:10px;padding:9px 11px;"><span class="recap-ic">🎯</span><div><b>本週重點</b><div class="hint">${esc(focus)}</div></div></div>`);
+  rows.unshift(`<div class="recap-row" style="background:#eff6ff;border-radius:10px;padding:9px 11px;"><span class="recap-ic">🎯</span><div><b>本週重點</b><div class="hint">${esc(focus)}</div></div></div>`);
   m.innerHTML=`<div class="modal-box">
-    <div class="ct">📅 本週回顧 <span class="hint">${fmt(d1)}–${fmt(d2)}</span></div>
-    <div class="hint" style="margin:2px 0 10px;">給你一週的小結，看看累積了哪些好習慣 👏</div>
+    <div class="ct">📅 本週計畫與回顧 <span class="hint">${fmt(d1)}–${fmt(d2)}</span></div>
     <div class="recap-list">${rows.join('')}</div>
     <div class="row-btn" style="margin-top:12px;"><button class="btn bp" onclick="speakWeeklyRecap()">🔊 唸給我聽</button><button class="btn bg" onclick="closeHealthAlert()">關閉</button></div>
   </div>`;
@@ -7776,7 +7805,8 @@ function openQuickLog(){
     <label class="fl" style="margin-top:12px;display:block;">今天的疼痛（0 不痛，10 最痛）</label>
     <div id="qlPain" style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px;">${Array.from({length:11},(_,i)=>`<button type="button" class="btn bg" style="padding:9px 0;min-height:44px;" aria-pressed="false" onclick="qlPain(${i})">${i}</button>`).join('')}</div>
     ${hasNeuro()?`<label class="fl" style="margin-top:12px;display:block;">患側腳踝背屈角度 <span class="hint">腳掌與小腿垂直＝0°，往上為正、垂下為負</span></label><div class="lab-grid">${f('ankleA','自己抬（主動）','例如 -10')}${f('ankleP','用手扶（被動）','例如 5')}</div>`:''}
-    <div class="row-btn" style="margin-top:14px;"><button class="btn bp" onclick="saveQuickLog()">💾 儲存</button><button class="btn bg" onclick="closeQuickLog()">取消</button></div></div>`;
+    <div class="row-btn" style="margin-top:14px;"><button class="btn bp" onclick="saveQuickLog()">💾 儲存</button><button class="btn bg" onclick="closeQuickLog()">取消</button></div>
+    <div class="row-btn" style="margin-top:8px;"><button class="btn bg" onclick="closeQuickLog();go('connect')">📥 匯入檔案</button><button class="btn bg" onclick="closeQuickLog();go('records')">🗂️ 醫藥紀錄</button></div></div>`;
   m.style.display='flex';
 }
 function qlPain(i){ _qlPain=_qlPain===i?null:i; document.querySelectorAll('#qlPain button').forEach((b,j)=>{ const on=j===_qlPain; b.className='btn '+(on?'bp':'bg'); b.setAttribute('aria-pressed',on); }); }
@@ -10643,12 +10673,10 @@ window.addEventListener('pagehide', clearTimers);
 </script>
 
 <!-- ========== 底部導覽列 ========== -->
-<button id="micFab" class="mic-fab" onclick="askAssistant()" title="用說的問健康問題（例如：我的血壓如何）" aria-label="語音提問健康助理">🎤</button>
-<button id="voiceFab" class="voice-fab" onclick="speakScreen()" title="唸出這一頁的重點（再按一次停止）" aria-label="語音朗讀本頁重點">🔊</button>
 <nav class="tabbar">
   <button class="tab on" data-tab="dash" onclick="go('dash')"><i class="ti ti-home"></i>首頁</button>
   <button class="tab" data-tab="trend" onclick="go('trend')"><i class="ti ti-trending-up"></i>趨勢</button>
-  <button class="tab fab" data-tab="records" onclick="go('records')"><span class="fabc"><i class="ti ti-plus"></i></span></button>
+  <button class="tab fab" data-tab="records" onclick="openQuickLog()" aria-label="快速記錄血壓、體重、疼痛"><span class="fabc"><i class="ti ti-plus"></i></span></button>
   <button class="tab" data-tab="remind" onclick="go('remind')"><i class="ti ti-bell"></i>通知</button>
   <button class="tab" data-tab="settings" onclick="go('settings')"><i class="ti ti-user"></i>我的</button>
 </nav>
