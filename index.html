@@ -1744,6 +1744,11 @@ function load(){
   return migrateState(s);
 }
 function migrateState(s){
+  // 壞掉的單筆紀錄（null、非物件）會讓整個首頁停住，載入時先濾掉
+  ['labs','meds','history','surgeries','reports','dx','screen','reminders','symptoms','walks','checkins','qa','customHabits','footAssess'].forEach(k=>{ if(Array.isArray(s[k]))s[k]=s[k].filter(x=>x&&typeof x==='object'); else if(s[k]!=null)s[k]=[]; });
+  (s.labs||[]).forEach(x=>{ if(!x.values||typeof x.values!=='object')x.values={}; });
+  if(!s.settings||typeof s.settings!=='object')s.settings=defaults().settings;
+  if(!s.habits||typeof s.habits!=='object')s.habits={};
   // 一次性清理：舊版解析器匯入的健保檢驗可能把「區碼(4)」當成值、且日期記成匯入當天，
   // 會遮蓋重匯後的正確資料。清掉一次舊的健保檢驗（保留手動輸入），請使用者重匯一次即乾淨。
   try{
@@ -2277,11 +2282,12 @@ function computeRisks(p,bmi,whtr){
 }
 
 /* ============ 執行評估 ============ */
+const SCORE_MODEL=2;   // 評分公式版本：改動 compute() 時加 1，開啟時會用新公式重算
 function runAssessment(){
   const p=readProfile();
   if(!p.age||!p.height||!p.weight){ toast('請至少填入 年齡 / 身高 / 體重'); return; }
   const r=compute(p);
-  state.profile=p; state.result={...r,date:new Date().toISOString()};
+  state.profile=p; state.result={...r,date:new Date().toISOString(),model:SCORE_MODEL};
   save();
   toast('✅ 健康預測完成！');
   go('dash');
@@ -2296,7 +2302,7 @@ function saveSnapshot(fromImport){
   const p=readProfile();
   if(!p.age||!p.height||!p.weight){ toast('請先填入基本數據'); return; }
   const r=compute(p);
-  state.profile=p; state.result={...r,date:new Date().toISOString()};
+  state.profile=p; state.result={...r,date:new Date().toISOString(),model:SCORE_MODEL};
   const snap=buildSnapshot(p,r);
   state.history.push(snap);
   if(state.history.length>200)state.history.shift();
@@ -2517,7 +2523,7 @@ function autoSyncFromLabs(){
   if(!changed) return false;
   if(!p.age||!p.height||!p.weight) return false;
   const r=compute(p);
-  state.profile=p; state.result={...r,date:new Date().toISOString()};
+  state.profile=p; state.result={...r,date:new Date().toISOString(),model:SCORE_MODEL};
   save();
   refreshCurrentView();
   return true;
@@ -2527,7 +2533,7 @@ function refreshCurrentView(){
   const id=active.id.replace('sec-','');
   const R={dash:renderDash,eval:renderEvalHub,risk:renderRisk,medscore:renderMedScore,smart:renderSmart,
     analysis:renderAnalysisHub,report:renderReport,advice:renderAdvice,advisor:renderAdvisor,
-    records:renderRecords,labs:renderLabs,trend:renderTrend,dx:renderDx,qa:renderQA,agent:renderAgent};
+    records:renderRecords,labs:renderLabs,trend:renderTrend,dx:renderDx,qa:renderQA,agent:renderAgent,foot:renderWalkSummary};
   if(R[id]){ try{ R[id](); }catch(e){} }
 }
 /* 單一事實來源：任何檢驗新增／修改／刪除 → 重算評估、風險、走向、依從性、照護缺口、
@@ -2666,18 +2672,24 @@ function copilotItems(){
     const rf=activeRedFlags(); if(rf.length)items.push({lvl:'crit',icon:'🚨',text:'你勾選了緊急症狀：'+rf.map(r=>r.label).join('、')+'，請立即就醫（119）',fn:'openEmergency()',cta:'求助'});
   }catch(e){}
   // 2b) 其他最高優先的健康警示（沿用 buildHealthAlerts；代理人已涵蓋的 🧬 不重複）
-  try{ const A=(typeof buildHealthAlerts==='function')?buildHealthAlerts().filter(x=>x.lvl!=='info'&&x.icon!=='🧬'):[];
+  try{ const A=(typeof buildHealthAlerts==='function')?buildHealthAlerts().filter(x=>x.lvl!=='info'&&x.icon!=='🧬'&&!/^惡化趨勢/.test(x.title)):[];   // 趨勢在下方單獨一項
     A.slice(0,2).forEach(x=>items.push({lvl:x.lvl,icon:x.icon,text:String(x.title||'').replace(/\s+/g,' '),fn:'showHealthAlert(true)',cta:'處理'}));
   }catch(e){}
   // 3) 一個趨勢提醒
   try{ const worse=(typeof worseningMetrics==='function')?worseningMetrics():[];
     if(worse.length)items.push({lvl:'warn',icon:'📈',text:'惡化趨勢：'+worse.slice(0,3).map(k=>LAB_META[k]?LAB_META[k].label:k).join('、'),fn:"go('trend')",cta:'看趨勢'});
   }catch(e){}
+  // 3b) 主動項目：和自己平常比、藥快用完、快回診、每週計畫、備份
+  try{ const u=vitalsUnusual(); if(u.length)items.push({lvl:'warn',icon:'🩺',text:'和你平常不同：'+u.slice(0,2).map(x=>x.name+'近一週平均 '+x.avg+'（平常 '+x.base+'）').join('、'),fn:'openQuickLog()',cta:'再量一次'}); }catch(e){}
+  try{ const m=medRunOut(); if(m.length)items.push({lvl:m[0].left<=3?'warn':'info',icon:'💊',text:m[0].name.slice(0,18)+(m.length>1?' 等 '+m.length+' 種藥':'')+(m[0].left>0?'約 '+m[0].left+' 天後用完':'可能已用完')+'，該領藥了（已領可忽略）',fn:"go('meds')",cta:'看用藥'}); }catch(e){}
+  try{ const v=visitSoon(); if(v)items.push({lvl:'warn',icon:'🏥',text:(v.n===0?'今天':v.n+' 天後')+'回診，給醫師看的準備單已經整理好',fn:'showDoctorSheet()',cta:'打開'}); }catch(e){}
+  try{ const w=agentWeek(); if(!w.seen)items.push({lvl:'info',icon:w.focus.icon,text:'本週重點：'+w.focus.text,fn:'weeklyRecap()',cta:'看計畫'}); }catch(e){}
+  try{ const b=backupAge(), n=(state.labs||[]).length+(state.meds||[]).length; if(n>=20&&!(state.settings.autosync||state.settings.autoBackup)&&(b==null||b>30))items.push({lvl:'info',icon:'💾',text:b==null?'資料還沒有備份過，手機遺失就找不回來':'已 '+b+' 天沒有備份',fn:'quickBackup()',cta:'備份'}); }catch(e){}
   // 4) 量測缺口：關鍵生理值久未記錄
   try{ const L=labLatest();
     const VIT=[['sbp','血壓',14],['glucose','血糖',30],['weight','體重',21]], gaps=[];
     VIT.forEach(a=>{ const x=L[a[0]]; const dd=x&&x.t?Math.floor((now-x.t)/864e5):null; if(dd!=null&&dd>=a[2])gaps.push(a[1]+'（'+dd+' 天）'); });
-    if(gaps.length)items.push({lvl:'info',icon:'🩸',text:'該量了：'+gaps.join('、')+'久未記錄',fn:"go('labs')",cta:'去記錄'});
+    if(gaps.length)items.push({lvl:'info',icon:'🩸',text:'該量了：'+gaps.join('、')+'久未記錄',fn:'openQuickLog()',cta:'去記錄'});
   }catch(e){}
   // 5) 篩檢時程管家：依年齡/性別的國健署篩檢，逾期或該做未做時提醒（沿用 careScreenings）
   try{ if(typeof careScreenings==='function'){ const sc=careScreenings();
@@ -2686,7 +2698,7 @@ function copilotItems(){
     else if(due.length)items.push({lvl:'info',icon:'🎗️',text:'建議篩檢 '+due.length+' 項：'+due.slice(0,2).map(x=>x.label.replace(/（.*?）/g,'')).join('、')+(due.length>2?'…':''),fn:"go('advisor')",cta:'看時程'});
   } }catch(e){}
   items.sort((a,b)=>rank[a.lvl]-rank[b.lvl]);
-  return items.slice(0,6);
+  return items;
 }
 function renderCopilot(){
   const el=document.getElementById('dashCopilot'); if(!el)return;
@@ -2886,24 +2898,17 @@ function autoReminderCandidates(){
   return out;
 }
 function autoScheduleReminders(){
+  if(agentLevel()<2)return;                         // 「觀察／建議」模式不自動排程
   let last=''; try{last=localStorage.getItem('ls_autoSchedDate')||'';}catch(e){}
   if(last===todayKey())return;                      // 每天最多跑一次
   try{localStorage.setItem('ls_autoSchedDate',todayKey());}catch(e){}
-  state.reminders=state.reminders||[];
-  const have=new Set(state.reminders.map(r=>r.autoSig).filter(Boolean));
-  const cands=autoReminderCandidates().filter(c=>!have.has(c.sig)).slice(0,3);
-  if(!cands.length)return;
-  const created=[];
-  cands.forEach(c=>{ const d=new Date(); d.setDate(d.getDate()+(c.daysAhead||7));
-    const rem={id:remId(),type:c.type,title:c.title,freq:'once',time:'09:00',startDate:localDayKey(d),note:c.note,enabled:true,doneDates:[],createdAt:new Date().toISOString(),auto:true,autoSig:c.sig};
-    state.reminders.push(rem); created.push(rem.id); });
-  if(!created.length)return;
-  state._autoRemBatch=created; save();
+  if(!agentAutoSchedule(computeConditions()).length)return;
+  save();
   if(state.settings&&state.settings.autosync&&typeof fbUser!=='undefined'&&fbUser)fbSyncNow().catch(()=>{});
 }
 function undoAutoSchedule(){
   const batch=state._autoRemBatch||[]; if(!batch.length){ackAutoSchedule();return;}
-  state.remGone=state.remGone||{}; batch.forEach(i=>{state.remGone[i]=Date.now();});
+  state.remGone=state.remGone||{}; batch.forEach(i=>{state.remGone[i]=Date.now(); autoDecline((state.reminders||[]).find(r=>r.id===i));});
   state.reminders=(state.reminders||[]).filter(r=>batch.indexOf(r.id)<0);
   state._autoRemBatch=null; save(); if(state.settings&&state.settings.autosync&&typeof fbUser!=='undefined'&&fbUser)fbSyncNow().catch(()=>{});
   try{renderDashAutoRem();}catch(e){} try{if(typeof renderRemind==='function')renderRemind();}catch(e){}
@@ -2957,6 +2962,7 @@ function assistantAnswer(q){
   if(has('三酸','tg'))return fmtLab('tg','三酸甘油酯');
   if(has('腎','egfr','肌酸酐'))return fmtLab('egfr','腎功能 eGFR');
   if(has('體重')){ const w=(L.weight&&L.weight.v)||(state.profile&&state.profile.weight); return w?('你目前體重約 '+w+' 公斤。'):'體重目前沒有紀錄。'; }
+  if(has('這週','本週','這禮拜'))return '本週重點：'+agentWeek().focus.text+'。';
   if(has('提醒','待辦','今天要做'))return (typeof remindSpeech==='function')?remindSpeech():'';
   if(has('藥','用藥'))return (typeof medsSpeech==='function')?medsSpeech():'';
   if(has('健康分','分數','幾分'))return state.result?('你目前的健康分是 '+state.result.score+' 分。'):'還沒有健康分，先做一次健康評估吧。';
@@ -3162,12 +3168,12 @@ function weeklyRecap(){
     rows.push(`<div class="recap-row"><span class="recap-ic">${s.sp.scoreDelta>0?'🎉':'📊'}</span><div><b>健康分變化</b><div class="hint">${s.sp.scoreFrom}→${s.sp.scoreTo}（${s.sp.scoreDelta>0?'進步 '+s.sp.scoreDelta:'下降 '+Math.abs(s.sp.scoreDelta)} 分）</div></div></div>`);
   if(s.worse&&s.worse.length)
     rows.push(`<div class="recap-row"><span class="recap-ic">📈</span><div><b>需留意的趨勢</b><div class="hint">${s.worse.slice(0,3).map(k=>LAB_META[k]?LAB_META[k].label:k).join('、')} 較先前變差，可安排追蹤</div></div></div>`);
-  // 下週一個重點
-  let focus='維持每日打卡，讓連續紀錄延續下去。';
-  if(s.worse&&s.worse.length)focus='安排一次回診或複檢，追蹤上面變差的項目。';
-  else if(s.rate<60)focus='下週試著把每日任務完成率再往上提一點。';
-  else if(s.walk&&s.walk.week&&!s.walk.week.steps)focus='下週加入走路訓練，累積步數對心血管很有幫助。';
-  rows.push(`<div class="recap-row" style="background:#eff6ff;border-radius:10px;padding:9px 11px;"><span class="recap-ic">🎯</span><div><b>下週重點</b><div class="hint">${esc(focus)}</div></div></div>`);
+  const wkc=(agentState().log||[]).filter(e=>Date.now()-new Date(e.ts).getTime()<7*864e5), cnt=t=>wkc.filter(e=>e.type===t).reduce((n,e)=>n+((e.titles||[1]).length),0);
+  const did=[['worse','發現變差'],['sched','自動排定提醒'],['closed','自動完成提醒']].map(([t,l])=>cnt(t)?l+' '+cnt(t)+' 項':'').filter(Boolean);
+  if(did.length)rows.push(`<div class="recap-row"><span class="recap-ic">🤖</span><div><b>健康代理人這週做了</b><div class="hint">${did.join('、')}</div></div></div>`);
+  const ga=walkGoalAdvice(); if(ga)rows.push(`<div class="recap-row"><span class="recap-ic">👟</span><div style="flex:1;"><b>走路目標建議 ${ga.from.toLocaleString()} → ${ga.to.toLocaleString()} 步</b><div class="hint">${esc(ga.why)}</div><button class="btn bg" style="margin-top:6px;min-height:40px;" onclick="acceptWalkGoal(${ga.to})">採用這個目標</button></div></div>`);
+  const wkPlan=agentWeek(), focus=wkPlan.focus.text; if(!wkPlan.seen){ wkPlan.seen=true; save(); try{renderCopilot();}catch(e){} }
+  rows.push(`<div class="recap-row" style="background:#eff6ff;border-radius:10px;padding:9px 11px;"><span class="recap-ic">🎯</span><div><b>本週重點</b><div class="hint">${esc(focus)}</div></div></div>`);
   m.innerHTML=`<div class="modal-box">
     <div class="ct">📅 本週回顧 <span class="hint">${fmt(d1)}–${fmt(d2)}</span></div>
     <div class="hint" style="margin:2px 0 10px;">給你一週的小結，看看累積了哪些好習慣 👏</div>
@@ -3181,7 +3187,7 @@ function speakWeeklyRecap(){
   const s=weeklyStats(); const parts=['這是你的本週回顧。','任務打卡，本週有 '+s.daysActive+' 天完成，平均完成率 '+s.rate+' 趴。'];
   if(s.walk&&s.walk.week&&s.walk.week.steps)parts.push('走路，本週累積 '+s.walk.week.steps+' 步。');
   if(s.sp&&s.sp.scoreDelta>0)parts.push('健康分進步了 '+s.sp.scoreDelta+' 分，很棒！');
-  parts.push('繼續保持喔。');
+  parts.push('本週重點：'+agentWeek().focus.text+'。');
   speakText(parts.join(''));
 }
 function isoWeekKey(d){ d=d?new Date(d):new Date(); const t=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())); const day=(t.getUTCDay()+6)%7; t.setUTCDate(t.getUTCDate()-day+3); const week1=new Date(Date.UTC(t.getUTCFullYear(),0,4)); const wn=1+Math.round(((t-week1)/864e5-3+((week1.getUTCDay()+6)%7))/7); return t.getUTCFullYear()+'-W'+String(wn).padStart(2,'0'); }
@@ -3272,13 +3278,13 @@ function remMarkDone(id){
   const rem=(state.reminders||[]).find(r=>r.id===id); if(!rem)return;
   const key=rem.freq==='once'?rem.startDate:localDayKey();
   rem.doneDates=rem.doneDates||[];
-  if(rem.doneDates.indexOf(key)<0)rem.doneDates.push(key);
+  if(rem.doneDates.indexOf(key)<0){rem.doneDates.push(key);rem.doneAt=new Date().toISOString();}
   if(rem.doneDates.length>400)rem.doneDates=rem.doneDates.slice(-400);
   save(); if(state.settings.autosync&&fbUser)fbSyncNow().catch(()=>{});
   renderRemind(); renderRemindDue(); toast('✅ 已完成');
 }
 function remToggle(id){const r=(state.reminders||[]).find(x=>x.id===id);if(!r)return;r.enabled=!r.enabled;save();if(state.settings.autosync&&fbUser)fbSyncNow().catch(()=>{});renderRemind();renderRemindDue();}
-function remDelete(id){ if(!confirm('確定刪除這個提醒？'))return; state.remGone=state.remGone||{}; state.remGone[id]=Date.now(); state.reminders=(state.reminders||[]).filter(x=>x.id!==id); save(); if(state.settings.autosync&&fbUser)fbSyncNow().catch(()=>{}); renderRemind(); renderRemindDue(); toast('已刪除'); }
+function remDelete(id){ if(!confirm('確定刪除這個提醒？'))return; state.remGone=state.remGone||{}; state.remGone[id]=Date.now(); autoDecline((state.reminders||[]).find(x=>x.id===id)); state.reminders=(state.reminders||[]).filter(x=>x.id!==id); save(); if(state.settings.autosync&&fbUser)fbSyncNow().catch(()=>{}); renderRemind(); renderRemindDue(); toast('已刪除'); }
 function renderRemind(){
   updateNotifyState();
   const a=visitAhead();
@@ -4274,6 +4280,8 @@ function buildDoctorSheet(){
   // 近期異常檢驗
   const abn=LAB_ORDER.filter(k=>L[k]!=null&&labFlag(k,L[k].v)!=='ok').map(k=>LAB_META[k].label+' '+L[k].v+LAB_META[k].unit+(labDateStr(L[k])?'（'+labDateStr(L[k])+'）':''));
   if(abn.length)sec.push({title:'近期異常檢驗（'+abn.length+' 項）',items:abn});
+  { const an=ankleText(), p=painAvg(0,14), w=walkStats(), it=[]; if(an)it.push('腳踝背屈角度：'+an); if(p!=null)it.push('近兩週疼痛平均 '+p.toFixed(1)+'/10'); if(w.week.sessions)it.push('近 7 天走路 '+w.week.km.toFixed(1)+' 公里、'+w.week.sessions+' 次');
+    vitalsUnusual().forEach(u=>it.push(u.name+'近一週平均 '+u.avg+'，平常約 '+u.base)); if(it.length)sec.push({title:'居家紀錄',items:it}); }
   // 篩檢紀錄
   const fdoc=(typeof latestScreen==='function')?latestScreen('fobt'):null;
   if(fdoc&&fdoc.date)sec.push({title:'篩檢紀錄',items:['糞便潛血 '+new Date(fdoc.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'})+'：'+(fdoc.result==='pos'?'陽性':fdoc.result==='neg'?'陰性':'—')]});
@@ -7223,12 +7231,13 @@ async function shareOrDownloadBackup(){
       const file=new File([blob],name,{type:'application/json'});
       if(navigator.canShare({files:[file]})){
         await navigator.share({files:[file],title:'LifeSpan 健康資料備份',text:'我的健康資料備份檔（可存到雲端硬碟）'});
+        state.settings.fileLast=new Date().toISOString(); save();
         toast('已開啟分享 → 選「儲存到雲端硬碟」即可存到你的 Google Drive');
         return true;
       }
     }
   }catch(e){ if(e&&e.name==='AbortError')return false; /* 使用者取消，不再下載 */ }
-  const a2=document.createElement('a');a2.href=URL.createObjectURL(blob);a2.download=name;a2.click();
+  const a2=document.createElement('a');a2.href=URL.createObjectURL(blob);a2.download=name;a2.click(); state.settings.fileLast=new Date().toISOString(); save();
   toast('💾 已下載備份檔，請存到雲端硬碟／相簿保管');
   return true;
 }
@@ -7290,7 +7299,7 @@ function exportData(){
   const payload={app:'LifeSpan', schemaVersion:SCHEMA_VERSION, exportedAt:new Date().toISOString(), data:state};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);
-  a.download='lifespan-health-'+todayKey()+'.json';a.click();
+  a.download='lifespan-health-'+todayKey()+'.json';a.click(); state.settings.fileLast=new Date().toISOString(); save();
 }
 function importData(e){
   const f=e.target.files[0];if(!f)return;
@@ -7661,6 +7670,8 @@ function agentRun(reason,force){
     if(first)ag.log.push({type:'baseline',ts:new Date().toISOString(),n:list.length});
     // 自主行動
     const bad=evs.filter(e=>e.type==='worse'||e.type==='new'||e.type==='up');
+    const closed=autoCloseReminders(list); if(closed.length){ ag.log.push({type:'closed',ts:new Date().toISOString(),titles:closed}); toast('✅ 自動完成提醒：'+closed[0]+(closed.length>1?' 等 '+closed.length+' 項':''),4000); }
+    agentWeek();
     if(lvl>=2){ const made=agentAutoSchedule(list); if(made.length)ag.log.push({type:'sched',ts:new Date().toISOString(),titles:made}); }
     ag.unseen=(ag.unseen||0)+bad.length;
     save();
@@ -7670,17 +7681,125 @@ function agentRun(reason,force){
   }catch(err){ return null; }
   finally{ _agentBusy=false; }
 }
+/* 自動排程原則：同時最多 3 項未完成（危急就醫不受限）、使用者撤銷或刪除過的 180 天內不再排、
+   完成 60 天後若又有需要才會再排。每一項都記得「當時最新的檢驗時間」，新結果進來就自動結案。*/
+const AUTO_MAX=3;
+function autoDecline(rem){ if(!rem||!rem.autoSig)return; const a=agentState(); a.declined=a.declined||{}; a.declined[rem.autoSig]=Date.now(); }
+function autoOpen(){ return (state.reminders||[]).filter(r=>r&&r.auto&&r.enabled&&!remDoneOn(r,r.startDate)); }
+function autoTaken(sig){
+  const d=(agentState().declined||{})[sig]; if(d&&Date.now()-d<180*864e5)return true;
+  return (state.reminders||[]).some(r=>r.autoSig===sig&&(!remDoneOn(r,r.startDate)||Date.now()-new Date((r.doneAt||r.startDate)).getTime()<60*864e5));
+}
 function agentAutoSchedule(list){
-  state.reminders=state.reminders||[]; const have=new Set(state.reminders.map(r=>r.autoSig).filter(Boolean)); const made=[],ids=[];
-  const add=(sig,type,title,note,days)=>{ if(have.has(sig)||made.length>=3)return; have.add(sig); const d=new Date(); d.setDate(d.getDate()+days);
+  state.reminders=state.reminders||[]; const made=[],ids=[],seen=new Set(),L=labLatest(); let room=AUTO_MAX-autoOpen().length;
+  const add=(sig,type,title,note,days,urgent)=>{ if(seen.has(sig)||autoTaken(sig)||(!urgent&&room<=0))return; seen.add(sig); room--;
+    const d=new Date(); d.setDate(d.getDate()+days); const mk=sig.indexOf('lab:')===0?sig.slice(4):null;
     const rem={id:remId(),type,title,freq:'once',time:'09:00',startDate:localDayKey(d),note,enabled:true,doneDates:[],createdAt:new Date().toISOString(),auto:true,autoSig:sig};
+    if(mk)rem.autoBase=L[mk]?L[mk].t:0;
     state.reminders.push(rem); ids.push(rem.id); made.push(title); };
-  list.filter(x=>x.status==='urgent'||x.status==='likely'||x.status==='possible').forEach(x=>{
-    if(x.status==='urgent')add('cond:'+x.id+':visit','visit','儘快就醫：'+x.name,x.next,0);
-    (x.miss||[]).slice(0,1).forEach(m=>add(m.metric?'lab:'+m.metric:'cond:'+x.id+':'+m.label,m.metric?'lab':'visit','確認檢查：'+m.label+'（'+x.name.replace(/（.*$/,'')+'）',m.why||x.next,x.status==='likely'?5:14)); });
+  list.filter(x=>x.status==='urgent').forEach(x=>add('cond:'+x.id+':visit','visit','儘快就醫：'+x.name,x.next,0,true));
+  ['likely','possible'].forEach(st=>list.filter(x=>x.status===st).forEach(x=>(x.miss||[]).slice(0,1).forEach(m=>
+    add(m.metric?'lab:'+m.metric:'cond:'+x.id+':'+m.label,m.metric?'lab':'visit','確認檢查：'+m.label+'（'+x.name.replace(/（.*$/,'')+'）',m.why||x.next,st==='likely'?5:14))));
+  autoReminderCandidates().forEach(c=>add(c.sig,c.type,c.title,c.note,c.daysAhead||7));
   if(ids.length)state._autoRemBatch=(state._autoRemBatch||[]).concat(ids);
   return made;
 }
+/* 閉環：等待的檢驗結果進來了、或狀況已不成立 → 自動把提醒標為完成，不用使用者自己勾 */
+function autoCloseReminders(list){
+  const L=labLatest(), closed=[]; let scr=null;
+  autoOpen().forEach(r=>{ const sig=r.autoSig||''; let why='';
+    if(sig.indexOf('lab:')===0){ const x=L[sig.slice(4)], base=r.autoBase!=null?r.autoBase:new Date(r.createdAt||r.startDate).getTime();
+      if(x&&x.t>base&&Date.now()-x.t<90*864e5)why='已收到新結果'; }
+    else if(sig.indexOf('cond:')===0){ if(!list.some(x=>x.id===sig.split(':')[1]))why='數據已不符合'; }
+    else if(sig.indexOf('scr')===0){ if(!scr)scr=careScreenings()||[]; if(!scr.some(x=>x.label===sig.slice(sig.indexOf(':')+1)&&x.flag!=='done'))why='已完成篩檢'; }
+    if(why){ r.doneDates=(r.doneDates||[]).concat(r.startDate); r.doneAt=new Date().toISOString(); r.doneNote=why; closed.push(r.title+'（'+why+'）'); } });
+  if(closed.length&&state._autoRemBatch)state._autoRemBatch=state._autoRemBatch.filter(id=>autoOpen().some(r=>r.id===id));
+  return closed;
+}
+
+/* ---- 個人基準：和「你自己平常」比，而不只和標準值比（近 7 天平均 vs 前 90 天中位數）---- */
+const BASE_VIT=[['sbp','收縮壓',5,10],['dbp','舒張壓',4,7],['hr','心率',4,8],['weight','體重',0.6,1.5],['glucose','空腹血糖',6,15]]; // [項目,名稱,最小離散度,最小差距]
+function vitalsUnusual(){
+  const now=Date.now(), out=[];
+  BASE_VIT.forEach(([k,name,sd0,min])=>{ const s=labSeries(k).map(x=>({t:new Date(x.date).getTime(),v:parseFloat(x.value)})).filter(x=>!isNaN(x.v)&&x.t<=now+864e5);
+    const rec=s.filter(x=>x.t>=now-7*864e5), base=s.filter(x=>x.t<now-7*864e5&&x.t>=now-97*864e5).map(x=>x.v).sort((a,b)=>a-b);
+    if(rec.length<2||base.length<6)return;                              // 單次波動不算、基準太少不比
+    const med=a=>{const m=a.length>>1;return a.length%2?a[m]:(a[m-1]+a[m])/2;}, m=med(base);
+    const sd=Math.max(sd0,1.4826*med(base.map(v=>Math.abs(v-m)).sort((a,b)=>a-b))), avg=rec.reduce((a,x)=>a+x.v,0)/rec.length, d=avg-m;
+    if(Math.abs(d)>=min&&Math.abs(d)>=2*sd)out.push({k,name,avg:Math.round(avg*10)/10,base:Math.round(m*10)/10,d:Math.round(d*10)/10,z:Math.abs(d)/sd}); });
+  return out.sort((a,b)=>b.z-a.z);
+}
+/* ---- 慢性病用藥快用完：依領藥日＋天數推估（提早領的天數會往後累加）---- */
+function medRunOut(){
+  const g={}; (state.meds||[]).forEach(m=>{ const d=+m.days, lt=medLongterm(m.name); if(!m.date||!(d>=14)||!lt||lt.level!=='chronic')return; (g[m.name]=g[m.name]||[]).push({t:new Date(m.date).getTime(),d}); });
+  return Object.keys(g).map(name=>{ const a=g[name].sort((x,y)=>x.t-y.t); if(a.length<2)return null; let end=0; a.forEach(x=>{ end=Math.max(end,x.t)+x.d*864e5; });
+    return {name,left:Math.ceil((end-Date.now())/864e5)}; }).filter(x=>x&&x.left<=7&&x.left>=-7).sort((a,b)=>a.left-b.left);
+}
+function visitSoon(){ const t=localDayKey(); let best=null;
+  (state.reminders||[]).forEach(r=>{ if(r.type!=='visit'||!r.enabled||r.auto)return; const d=remNextDate(r,t); if(!d||remDoneOn(r,d))return;
+    const n=Math.round((new Date(d+'T00:00:00')-new Date(t+'T00:00:00'))/864e5); if(n<=3&&(!best||n<best.n))best={r,n}; }); return best; }
+function backupAge(){ const s=state.settings||{}; const t=Math.max(0,...[s.gdriveLast,s.fileLast].filter(Boolean).map(x=>new Date(x).getTime())); return t?Math.floor((Date.now()-t)/864e5):null; }
+
+/* ---- 每週計畫：每週第一次開啟時自動產生（一個重點＋可採用的走路目標）---- */
+function painAvg(from,to){ const a=(state.checkins||[]).filter(c=>c.pain!=null).filter(c=>{const d=(Date.now()-new Date(c.date).getTime())/864e5;return d>=from&&d<to;}).map(c=>+c.pain); return a.length?a.reduce((x,y)=>x+y,0)/a.length:null; }
+function walkGoalAdvice(){ // 只建議、由使用者按「採用」；疼痛上升時一律建議減量，加量每週不超過 5%
+  const wk=[0,0,0,0]; (state.walks||[]).forEach(w=>{ const i=Math.floor((Date.now()-new Date(w.date).getTime())/(7*864e5)); if(i>=0&&i<4)wk[i]+=+w.steps||0; });
+  const act=wk.filter(x=>x>0); if(act.length<2)return null;
+  const cur=(state.settings&&state.settings.walkGoal)||35000, avg=act.reduce((a,b)=>a+b,0)/act.length, rd=x=>Math.max(1000,Math.round(x/500)*500);
+  const p1=painAvg(0,7), p0=painAvg(7,28); let to,why;
+  if(p1!=null&&(p1>=5||(p0!=null&&p1-p0>=2))){ to=Math.min(cur,rd(avg*.85)); why='這週回報的疼痛偏高（平均 '+p1.toFixed(1)+'/10），先減量，讓身體恢復'; }
+  else if(wk[0]>=cur){ to=rd(cur*1.05); why='上週已達標，小幅增加約 5%'; }
+  else if(avg<cur*.7){ to=rd(avg*1.05); why='依你近 4 週的實際步數，先訂做得到的目標'; }
+  return to&&to!==cur?{from:cur,to,why}:null;
+}
+function weekFocus(){
+  const L=labLatest(), days=k=>L[k]?Math.floor((Date.now()-L[k].t)/864e5):null, p1=painAvg(0,7), p0=painAvg(7,28);
+  if(p1!=null&&(p1>=5||(p0!=null&&p1-p0>=2)))return {icon:'🧊',text:'這週先減量：疼痛比平常高，若持續或加劇請回診',fn:"go('foot')"};
+  const u=vitalsUnusual()[0]; if(u&&u.k!=='weight')return {icon:'🩺',text:'連續幾天量'+u.name+'：近一週平均 '+u.avg+'，你平常約 '+u.base,fn:'openQuickLog()'};
+  if(days('sbp')!=null&&days('sbp')>=14)return {icon:'🩺',text:'這週量 3 次血壓並記下來（上次是 '+days('sbp')+' 天前）',fn:'openQuickLog()'};
+  const w=worseningMetrics(); if(w.length)return {icon:'🧪',text:'安排一次追蹤：'+w.slice(0,2).map(k=>LAB_META[k].label).join('、')+'正在變差',fn:"go('trend')"};
+  if((state.walks||[]).length){ const g=(state.settings&&state.settings.walkGoal)||35000; return {icon:'👟',text:'這週走路目標 '+g.toLocaleString()+' 步，分散到至少 4 天',fn:"go('foot')"}; }
+  return {icon:'✅',text:'每天完成一項健康任務，讓紀錄不中斷',fn:"go('habit')"};
+}
+function agentWeek(){ const a=agentState(), key=isoWeekKey(); if(!a.week||a.week.key!==key){ a.week={key,focus:weekFocus(),seen:false}; } return a.week; }
+function acceptWalkGoal(n){ state.settings.walkGoal=n; save(); toast('✅ 本週走路目標改為 '+n.toLocaleString()+' 步'); weeklyRecap(); try{renderDashTasks();}catch(e){} }
+
+/* ---- 快速記錄：10 秒記血壓／體重／疼痛，不必打開 70 欄的檢驗表 ---- */
+const QL_RANGE={sbp:[60,260,'收縮壓'],dbp:[30,160,'舒張壓'],hr:[30,220,'心率'],weight:[25,250,'體重'],glucose:[30,700,'空腹血糖'],ankleA:[-60,60,'主動背屈角度'],ankleP:[-60,60,'被動背屈角度']};
+function hasNeuro(){ try{ return computeConditions().some(x=>x.id==='neuro'&&x.status==='confirmed'); }catch(e){ return false; } }
+let _qlPain=null;
+function openQuickLog(){
+  _qlPain=null; const L=labLatest(); let m=document.getElementById('quickModal'); if(!m){m=document.createElement('div');m.id='quickModal';m.className='modal-overlay';document.body.appendChild(m);}
+  const f=(k,lbl,ph)=>`<div class="fg" style="margin:0;"><label class="fl" for="ql_${k}">${lbl}</label><input class="fi" type="number" step="any" inputmode="${k.indexOf('ankle')===0?'text':'decimal'}" id="ql_${k}" placeholder="${ph||(L[k]?'上次 '+L[k].v:'')}"></div>`;
+  m.innerHTML=`<div class="modal-box"><div class="ct">✏️ 快速記錄 <span class="hint">有量的填就好</span></div>
+    <div class="lab-grid">${f('sbp','收縮壓（上）')}${f('dbp','舒張壓（下）')}${f('hr','心率')}${f('weight','體重 kg')}${f('glucose','空腹血糖')}</div>
+    <label class="fl" style="margin-top:12px;display:block;">今天的疼痛（0 不痛，10 最痛）</label>
+    <div id="qlPain" style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px;">${Array.from({length:11},(_,i)=>`<button type="button" class="btn bg" style="padding:9px 0;min-height:44px;" aria-pressed="false" onclick="qlPain(${i})">${i}</button>`).join('')}</div>
+    ${hasNeuro()?`<label class="fl" style="margin-top:12px;display:block;">患側腳踝背屈角度 <span class="hint">腳掌與小腿垂直＝0°，往上為正、垂下為負</span></label><div class="lab-grid">${f('ankleA','自己抬（主動）','例如 -10')}${f('ankleP','用手扶（被動）','例如 5')}</div>`:''}
+    <div class="row-btn" style="margin-top:14px;"><button class="btn bp" onclick="saveQuickLog()">💾 儲存</button><button class="btn bg" onclick="closeQuickLog()">取消</button></div></div>`;
+  m.style.display='flex';
+}
+function qlPain(i){ _qlPain=_qlPain===i?null:i; document.querySelectorAll('#qlPain button').forEach((b,j)=>{ const on=j===_qlPain; b.className='btn '+(on?'bp':'bg'); b.setAttribute('aria-pressed',on); }); }
+function closeQuickLog(){ const m=document.getElementById('quickModal'); if(m){m.style.display='none';m.innerHTML='';} }
+function saveQuickLog(){
+  const v={}; for(const k in QL_RANGE){ const el=document.getElementById('ql_'+k); if(!el||el.value.trim()==='')continue; const n=Number(el.value), q=QL_RANGE[k];
+    if(isNaN(n)||n<q[0]||n>q[1]){ toast(q[2]+'「'+el.value+'」看起來不對，請再確認',3500); el.focus(); return; } v[k]=n; }
+  if((v.sbp==null)!==(v.dbp==null)){ toast('血壓請把上、下兩個數字都填',3500); return; }
+  if(v.sbp!=null&&v.sbp<=v.dbp){ toast('收縮壓應該比舒張壓高，請確認是否填反了',3500); return; }
+  const ck={}; ['ankleA','ankleP'].forEach(k=>{ if(v[k]!=null){ck[k]=v[k];delete v[k];} }); if(_qlPain!=null)ck.pain=_qlPain;
+  if(!Object.keys(v).length&&!Object.keys(ck).length){ toast('請至少填一項'); return; }
+  const now=new Date().toISOString();
+  if(Object.keys(ck).length){ state.checkins=(state.checkins||[]).concat(Object.assign({date:now,pain:null,energy:null,source:'manual'},ck)).slice(-500); }
+  closeQuickLog();
+  if(Object.keys(v).length)recordLabEntry(v,'manual'); else { save(); refreshCurrentView(); }
+  const bad=Object.keys(v).find(k=>labFlag(k,v[k])==='crit'); if(bad){ showHealthAlert(true); return; }
+  const u=vitalsUnusual().find(x=>v[x.k]!=null);
+  toast(u?'已記下。近一週'+u.name+'平均 '+u.avg+'，比你平常（'+u.base+'）'+(u.d>0?'高':'低'):'✅ 已記下',u?5000:2200);
+}
+function ankleSeries(k){ return (state.checkins||[]).filter(c=>c[k]!=null).sort((a,b)=>new Date(a.date)-new Date(b.date)); }
+function ankleText(){ const t=[['ankleA','主動'],['ankleP','被動']].map(([k,n])=>{ const s=ankleSeries(k); if(!s.length)return ''; const a=s[0][k],b=s[s.length-1][k],sg=x=>(x>0?'+':'')+x+'°';
+  return n+' '+sg(b)+(s.length>1?'（'+dayOf(s[0].date)+' 為 '+sg(a)+'）':''); }).filter(Boolean); return t.length?t.join('、'):''; }
+
 function agentNotify(evs,reason){
   const worse=evs.filter(e=>e.type==='worse'), cands=evs.filter(e=>e.type==='new'||e.type==='up');
   const crit=worse.some(w=>w.flag==='crit')||cands.some(c=>c.status==='urgent');
@@ -7787,7 +7906,7 @@ function renderAgent(){
     <div class="hint" style="margin:6px 0;">${['只更新此頁，不跳警告。','發現惡化／新狀況時警告＋通知。','警告＋自動排定確認檢查提醒（可撤銷），只在本機。'][lvl]}</div>
     <div class="row-btn" style="gap:6px;"><button class="btn bg" style="flex:1;" onclick="agentRun('manual',true);renderAgent();toast('已完成巡檢')">🔄 立即巡檢</button><button class="btn bg" style="flex:1;" onclick="speakText(agentSpeech())">🔊 唸給我聽</button></div>
     ${ev.map(e=>{ const d=String(e.ts||'').slice(5,10);
-      return e.type==='worse'?`<div style="font-size:.8rem;line-height:1.7;">📉 ${d} ${esc(e.label)} ${e.from}→${e.to}</div>`:e.type==='better'?`<div style="font-size:.8rem;line-height:1.7;">📈 ${d} ${esc(e.label)} ${e.from}→${e.to}</div>`:e.type==='new'||e.type==='up'?`<div style="font-size:.8rem;line-height:1.7;">🧬 ${d} ${esc(e.name)}</div>`:e.type==='clear'?`<div style="font-size:.8rem;line-height:1.7;">✅ ${d} 已不符合：${esc(e.name)}</div>`:e.type==='sched'?`<div style="font-size:.8rem;line-height:1.7;">⏰ ${d} 自動排定：${esc((e.titles||[]).join('、'))}</div>`:''; }).join('')}</div></details>`;
+      return e.type==='worse'?`<div style="font-size:.8rem;line-height:1.7;">📉 ${d} ${esc(e.label)} ${e.from}→${e.to}</div>`:e.type==='better'?`<div style="font-size:.8rem;line-height:1.7;">📈 ${d} ${esc(e.label)} ${e.from}→${e.to}</div>`:e.type==='new'||e.type==='up'?`<div style="font-size:.8rem;line-height:1.7;">🧬 ${d} ${esc(e.name)}</div>`:e.type==='clear'?`<div style="font-size:.8rem;line-height:1.7;">✅ ${d} 已不符合：${esc(e.name)}</div>`:e.type==='closed'?`<div style="font-size:.8rem;line-height:1.7;">☑️ ${d} 自動完成：${esc((e.titles||[]).join('、'))}</div>`:e.type==='sched'?`<div style="font-size:.8rem;line-height:1.7;">⏰ ${d} 自動排定：${esc((e.titles||[]).join('、'))}</div>`:''; }).join('')}</div></details>`;
   h+=`<div class="row-btn" style="gap:6px;margin:8px 0;"><button class="btn bp" style="flex:1;" onclick="agentAI()">🤖 ${a.aiText?'重新':''}AI 解讀</button><button class="btn bg" style="flex:1;" onclick="showDoctorSheet()">📄 就醫準備單</button></div>`;
   if(a.aiText)h+=`<details class="card" open style="padding:10px 14px;"><summary style="cursor:pointer;font-weight:700;font-size:.88rem;">AI 白話解讀</summary><div id="agentAI" style="white-space:pre-wrap;font-size:.86rem;line-height:1.75;margin-top:6px;">${esc(a.aiText)}</div></details>`; else h+='<div id="agentAI"></div>';
   h+='<div class="hint" style="padding:6px 8px;line-height:1.7;">⚠️ 依公開診療指引門檻整理的衛教參考，<b>不是診斷</b>。急症請撥 119。</div>';
@@ -7861,21 +7980,23 @@ function agentTop3(list){
 }
 
 /* ---- 雲端同步：症狀、PHQ-2、代理人狀態（換手機不遺失、不重複警告）---- */
-function agentCloud(){ const a=agentState(); return {snap:a.snap||{},msnap:a.msnap||{},lastRun:a.lastRun||0,asked:a.asked||{},log:(a.log||[]).slice(-30),aiText:a.aiText||'',aiTs:a.aiTs||''}; }
+function agentCloud(){ const a=agentState(); return {snap:a.snap||{},msnap:a.msnap||{},lastRun:a.lastRun||0,asked:a.asked||{},declined:a.declined||{},log:(a.log||[]).slice(-30),aiText:a.aiText||'',aiTs:a.aiTs||''}; }
 function agentMerge(d){
   const byKey=(arr,keyf)=>{ const m={}; arr.forEach(x=>{ if(x)m[keyf(x)]=x; }); return Object.values(m); };
   ['dx','screen'].forEach(k=>{ if(Array.isArray(d[k]))state[k]=byKey([...(state[k]||[]),...d[k]],x=>x.id||JSON.stringify(x)).sort((a,b)=>new Date(a.date||0)-new Date(b.date||0)); });
+  ['walks','checkins'].forEach(k=>{ if(Array.isArray(d[k]))state[k]=byKey([...d[k],...(state[k]||[])],x=>x.date).sort((a,b)=>new Date(a.date)-new Date(b.date)); });
   if(Array.isArray(d.symptoms))state.symptoms=byKey([...(state.symptoms||[]),...d.symptoms],x=>x.k+'|'+x.ts);
   const ts=q=>q&&q.ts?new Date(q.ts).getTime():0; if(d.phq2&&ts(d.phq2)>ts(state.phq2))state.phq2=d.phq2;
   if(d.agentLevel!=null&&state.settings&&state.settings.agentLevel==null)state.settings.agentLevel=d.agentLevel;
   if(d.agent&&typeof d.agent==='object'){ const a=agentState(), c=d.agent;
     if((c.lastRun||0)>(a.lastRun||0)){ a.snap=c.snap||a.snap; a.msnap=c.msnap||a.msnap; a.lastRun=c.lastRun; }
     Object.keys(c.asked||{}).forEach(k=>{ a.asked[k]=Math.max(a.asked[k]||0,c.asked[k]); });
+    a.declined=Object.assign({},c.declined||{},a.declined||{});
     a.log=byKey([...(a.log||[]),...(c.log||[])],x=>x.ts+'|'+x.type+'|'+(x.metric||x.id||'')).sort((x,y)=>String(x.ts).localeCompare(String(y.ts))).slice(-80);
     if(c.aiTs&&String(c.aiTs)>String(a.aiTs||'')){a.aiText=c.aiText;a.aiTs=c.aiTs;} }
   if(Array.isArray(d.reminders)||d.remGone){ state.remGone=Object.assign({},d.remGone||{},state.remGone||{});
     const m={}; [...(d.reminders||[]),...(state.reminders||[])].forEach(r=>{ if(!r||!r.id||state.remGone[r.id])return; const o=m[r.id];
-      m[r.id]=o?Object.assign({},o,r,{doneDates:[...new Set([...(o.doneDates||[]),...(r.doneDates||[])])]}):r; });
+      m[r.id]=o?Object.assign({},o,r,o.doneAt&&!r.doneAt?{doneAt:o.doneAt,doneNote:o.doneNote}:{},{doneDates:[...new Set([...(o.doneDates||[]),...(r.doneDates||[])])]}):r; });
     const sig={}; Object.values(m).sort((a,b)=>String(a.createdAt||'').localeCompare(String(b.createdAt||''))).forEach(r=>{ if(r.autoSig){ if(sig[r.autoSig]){ state.remGone[r.id]=Date.now(); delete m[r.id]; return; } sig[r.autoSig]=1; } });
     state.reminders=Object.values(m); }
   _condCache=null; try{ agentRun('sync',true); }catch(e){}
@@ -8113,6 +8234,8 @@ function init(){
   const va=document.getElementById('set-voiceauto');if(va)va.checked=!!(state.settings&&state.settings.voiceAuto);
   const vr=document.getElementById('set-voicerate');if(vr&&state.settings&&state.settings.voiceRate)vr.value=state.settings.voiceRate;
   const ab=document.getElementById('set-autobackup');if(ab)ab.checked=!!(state.settings&&state.settings.autoBackup);
+  try{ if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{}); }catch(e){}
+  if(state.result&&state.profile&&state.profile.age&&state.result.model!==SCORE_MODEL){ try{ state.result=Object.assign(compute(state.profile),{date:state.result.date,model:SCORE_MODEL}); save(); }catch(e){} }
   setupCloudGate();
   setupPWA();
   renderDash();
@@ -8412,7 +8535,7 @@ function fbSyncNow(){
   if(!fbUser||!fbDb)return Promise.reject(new Error('未登入'));
   return fbDoc().set(fbClean({
     profile:state.profile||null, history:state.history||[], labs:state.labs||[], meds:state.meds||[], surgeries:state.surgeries||[], reports:state.reports||[], habits:state.habits||{}, customHabits:state.customHabits||[],
-    dx:state.dx||[], screen:state.screen||[], symptoms:state.symptoms||[], phq2:state.phq2||null, reminders:state.reminders||[], remGone:state.remGone||{}, agentLevel:agentLevel(), agent:agentCloud(),
+    dx:state.dx||[], screen:state.screen||[], walks:(state.walks||[]).slice(-400), checkins:(state.checkins||[]).slice(-300), symptoms:state.symptoms||[], phq2:state.phq2||null, reminders:state.reminders||[], remGone:state.remGone||{}, agentLevel:agentLevel(), agent:agentCloud(),
     updatedAt:new Date().toISOString()
   }),{merge:true});
 }
@@ -8982,12 +9105,13 @@ function walkStats(){
 function renderWalkSummary(){
   const el=document.getElementById('walkSummary'); if(!el)return;
   const walks=(state.walks||[]).slice().sort((a,b)=>new Date(b.date)-new Date(a.date));
-  if(!walks.length){ el.innerHTML='<div class="hint" style="line-height:1.7;">尚無走路紀錄。到上方 <b>Walk Beat</b> 走路訓練，按「Pause」存檔後，這裡就會自動出現今日／本週里程與趨勢，資料也會存進健康資料庫。</div>'; return; }
+  const ank=ankleText(), ankH=(ank||hasNeuro())?`<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:.86rem;line-height:1.6;"><div style="flex:1;">🦶 <b>腳踝背屈角度</b><br>${ank?esc(ank):'還沒有紀錄，量一次當作起點'}</div><button class="btn bg" style="min-height:44px;" onclick="openQuickLog()">記錄</button></div>`:'';
+  if(!walks.length){ el.innerHTML=ankH+'<div class="hint" style="line-height:1.7;">尚無走路紀錄。到上方 <b>Walk Beat</b> 走路訓練，按「Pause」存檔後，這裡就會自動出現今日／本週里程與趨勢，資料也會存進健康資料庫。</div>'; return; }
   const s=walkStats();
   const tile=(v,l,c)=>`<div style="flex:1;text-align:center;"><div style="font-size:1.35rem;font-weight:800;color:${c||'var(--pri)'};line-height:1.1;">${v}</div><div class="hint" style="margin-top:2px;">${l}</div></div>`;
   const rows=walks.slice(0,8).map(w=>{const dt=new Date(w.date);const ds=dt.toLocaleDateString('zh-TW',{calendar:'gregory',month:'numeric',day:'numeric',timeZone:'Asia/Taipei'})+' '+dt.toLocaleTimeString('zh-TW',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Taipei'});
     return `<tr><td>${ds}</td><td class="num">${(+w.km).toFixed(2)}</td><td class="num">${w.steps||'—'}</td><td class="num">${w.minutes||'—'}</td></tr>`;}).join('');
-  el.innerHTML=
+  el.innerHTML=ankH+
     `<div style="display:flex;gap:6px;margin-bottom:10px;">${tile(s.today.km.toFixed(2)+'<small style="font-size:.7rem;"> km</small>','今日里程')}${tile(s.today.minutes,'今日分鐘')}${tile('🔥 '+s.streak,'連續天數','var(--warn)')}</div>`+
     `<div style="display:flex;gap:6px;margin-bottom:12px;">${tile(s.week.km.toFixed(1)+'<small style="font-size:.7rem;"> km</small>','近7天里程')}${tile(s.week.minutes,'近7天分鐘')}${tile(s.week.sessions,'近7天次數')}</div>`+
     `<table style="width:100%;font-size:.8rem;"><thead><tr><th style="text-align:left;">時間</th><th style="text-align:right;">公里</th><th style="text-align:right;">步數</th><th style="text-align:right;">分鐘</th></tr></thead><tbody>${rows}</tbody></table>`+
