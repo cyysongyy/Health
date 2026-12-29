@@ -4,7 +4,9 @@
    - 同源靜態檔（icon/manifest）：快取優先
    - 跨網域 CDN（Chart.js/Firebase/pdf.js/字型…）：快取優先，未命中則抓取並存入（含 opaque 回應）
    換版：改 CACHE 版本號即會在 activate 時清掉舊快取。 */
-const CACHE = 'lifespan-cache-2026.12.22-loop5';
+const PREFIX = 'lifespan-cache-';
+const CACHE = PREFIX + '2026.12.29-loop4';   // 與 index.html 的 APP_VERSION 一致
+const NAV_WAIT = 4000;                       // 網路太慢時，最多等幾毫秒就先開已快取的版本
 
 /* App shell（同源，必存）*/
 const CORE = [
@@ -39,8 +41,8 @@ self.addEventListener('install', (e) => {
   self.skipWaiting();
   e.waitUntil((async () => {
     const c = await caches.open(CACHE);
-    // 核心檔案必須成功
-    await c.addAll(CORE).catch(() => {});
+    await c.add('./index.html');                                        // 主程式必須成功
+    await Promise.all(CORE.map(u => c.add(u).catch(() => {})));         // 其餘逐一存，缺一張圖不影響離線開啟
     // CDN 逐一盡力（no-cors 取得 opaque 也存，離線可用）
     await Promise.all(CDN.map(async (u) => {
       try {
@@ -53,8 +55,9 @@ self.addEventListener('install', (e) => {
 
 self.addEventListener('activate', (e) => {
   e.waitUntil((async () => {
+    // 同網域下還有其他 App，只清本 App 自己的舊快取
     const keys = await caches.keys();
-    await Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)));
+    await Promise.all(keys.filter(k => k.startsWith(PREFIX) && k !== CACHE).map(k => caches.delete(k)));
     await self.clients.claim();
   })());
 });
@@ -70,8 +73,8 @@ self.addEventListener('fetch', (e) => {
   // Google 登入／日曆 API：一律網路直通，絕不快取（避免快取到私人日曆或登入元件）
   try {
     const h = new URL(req.url).hostname;
-    if (h === 'accounts.google.com' || h === 'apis.google.com' ||
-        h === 'oauth2.googleapis.com' || /\.googleapis\.com$/.test(h) || h === 'googleapis.com') {
+    if (h !== 'fonts.googleapis.com' && (h === 'accounts.google.com' || h === 'apis.google.com' ||
+        h === 'oauth2.googleapis.com' || /\.googleapis\.com$/.test(h) || h === 'googleapis.com')) {
       e.respondWith(fetch(req).catch(() => Response.error()));
       return;
     }
@@ -79,15 +82,24 @@ self.addEventListener('fetch', (e) => {
 
   // 導覽請求：網路優先，離線回退 index.html
   if (req.mode === 'navigate') {
+    const path = new URL(req.url).pathname;
+    const isApp = path === new URL('./', self.location).pathname || path === new URL('./index.html', self.location).pathname;
+    const key = isApp ? './index.html' : req;
+    // 每次向伺服器確認新版；只有成功的回應才存，避免把錯誤頁或其他頁面存成主程式
+    const net = fetch(new Request(req, { cache: 'no-cache' })).then(async (res) => {
+      if (res.ok) { const c = await caches.open(CACHE); await c.put(key, res.clone()).catch(() => {}); }
+      return res;
+    });
+    e.waitUntil(net.catch(() => {}));
     e.respondWith((async () => {
+      const c = await caches.open(CACHE);
+      const saved = await c.match(key, { ignoreSearch: true });
       try {
-        const net = await fetch(new Request(req, { cache: 'no-cache' }));   // 每次向伺服器確認新版，避開瀏覽器 HTTP 快取
-        const c = await caches.open(CACHE);
-        c.put('./index.html', net.clone()).catch(() => {});
-        return net;
+        const res = await (saved ? Promise.race([net, new Promise(r => setTimeout(() => r(null), NAV_WAIT))]) : net);
+        if (res && (res.ok || !saved || res.type === 'opaqueredirect')) return res;
+        return saved;
       } catch (_) {
-        return (await caches.match('./index.html')) ||
-               (await caches.match('./')) ||
+        return saved || (await c.match('./index.html')) ||
                new Response('離線中，且尚未快取頁面。請先在有網路時開啟一次。', {
                  status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' }
                });

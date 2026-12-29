@@ -1770,6 +1770,8 @@ function migrateState(s){
   // 壞掉的單筆紀錄（null、非物件）會讓整個首頁停住，載入時先濾掉
   ['labs','meds','history','surgeries','reports','dx','screen','reminders','symptoms','walks','checkins','qa','customHabits','footAssess'].forEach(k=>{ if(Array.isArray(s[k]))s[k]=s[k].filter(x=>x&&typeof x==='object'); else if(s[k]!=null)s[k]=[]; });
   (s.labs||[]).forEach(x=>{ if(!x.values||typeof x.values!=='object')x.values={}; });
+  // id 會放進按鈕的 onclick，匯入檔的 id 只保留安全字元
+  Object.keys(s).forEach(k=>{ if(Array.isArray(s[k]))s[k].forEach(x=>{ if(x&&typeof x.id==='string'&&/[<>"'`&\\\s]/.test(x.id))x.id=x.id.replace(/[<>"'`&\\\s]/g,'_'); }); });
   if(!s.settings||typeof s.settings!=='object')s.settings=defaults().settings;
   if(!s.habits||typeof s.habits!=='object')s.habits={};
   // 一次性清理：舊版解析器匯入的健保檢驗可能把「區碼(4)」當成值、且日期記成匯入當天，
@@ -2382,7 +2384,7 @@ function renderDash(){
   document.getElementById('dashEmpty').style.display=r?'none':'block';
   document.getElementById('dashContent').style.display=r?'block':'none';
   if(!r)return;
-  document.getElementById('dashDate').textContent='· '+new Date(r.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'});
+  document.getElementById('dashDate').textContent='· '+twDate(r.date);
   const g=gradeInfo(r.score);
   document.getElementById('scoreNum').textContent=r.score;
   document.getElementById('scoreNum').style.color=g.c;
@@ -2642,7 +2644,7 @@ function onLabsChanged(){
   if(state.settings&&state.settings.autosync&&typeof fbUser!=='undefined'&&fbUser){ try{ fbSyncNow().catch(()=>{}); }catch(e){} }
 }
 /* ---- 主動提醒 / 紅旗待辦 ---- */
-function labDateStr(x){ return x&&x.date?new Date(x.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'}):''; }
+function labDateStr(x){ return x&&x.date?twDate(x.date):''; }
 function buildReminders(){
   const out=[],now=Date.now(),L=labLatest(),r=state.result;
   const push=(lvl,icon,text,key)=>out.push({lvl,icon,text,key});
@@ -2785,7 +2787,7 @@ function renderDashTasks(){
   const tt=taskToday(), pct=tt.total?Math.round(tt.done/tt.total*100):0, streak=dailyTaskStreak();
   const tk=todayKey(), today=(state.habits&&state.habits[tk])||{};
   const HB=HABITS;
-  const chipOf=h=>{const on=!!today[h.id];return `<button class="habit-chip${on?' on':''}" onclick="toggleDashHabit('${h.id}')"><span class="hc-ic">${h.icon}</span><span class="hc-nm">${esc(h.name)}</span>${on?'<span class="hc-ck">✓</span>':''}</button>`;};
+  const chipOf=h=>{const on=!!today[h.id];return `<button class="habit-chip${on?' on':''}" onclick="toggleDashHabit('${h.id}')"><span class="hc-ic">${esc(h.icon)}</span><span class="hc-nm">${esc(h.name)}</span>${on?'<span class="hc-ck">✓</span>':''}</button>`;};
   const undone=HB.filter(h=>!today[h.id]), show=undone.slice(0,3), other=HB.filter(h=>show.indexOf(h)<0), tOpen=!!el.querySelector('.cop-rest[open]');
   const chips=show.map(chipOf).join('');
   const more=other.length?`<details class="cop-rest"${tOpen?' open':''}><summary>其他 ${other.length} 項（已完成 ${other.filter(h=>today[h.id]).length}）</summary><div class="habit-chips">${other.map(chipOf).join('')}</div></details>`:'';
@@ -3733,7 +3735,7 @@ function crossFindings(){
   // 1) 影像／病理紅旗：報告內含需追蹤的字眼
   (state.reports||[]).forEach(r=>{
     const m=imgFlagged(r); if(!m)return;
-    const d=r.date?new Date(r.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'}):'';
+    const d=r.date?twDate(r.date):'';
     push('warn','🩻','影像／病理發現需追蹤：'+r.name,String(r.findingsZh||r.findings||'').slice(0,90),'關鍵字「'+m[0]+'」・'+d,'建議回診請醫師確認此發現是否需進一步檢查或定期追蹤（本比對僅為關鍵字提示，非診斷）。');
   });
   // 2) 照護缺口：長期用藥但缺近期對應監測
@@ -3879,7 +3881,7 @@ function showHealthAlert(force){
   const careRow=tier.tier==='yellow'
     ? `<div class="row-btn" style="margin:0 0 10px;"><button class="btn bg" style="flex:1;font-weight:700;" onclick="scheduleRecheck()">🗓️ 排複查提醒</button></div>` : '';
   m.innerHTML=`<div class="modal-box">
-    <div class="ct">🔔 健康提醒 <span class="hint">${new Date().toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'})}</span></div>
+    <div class="ct">🔔 健康提醒 <span class="hint">${twDate()}</span></div>
     ${tierBanner}${careRow}
     <div class="hint" style="margin:2px 0 10px;">系統每天為你把關；以下為偵測到的重點與建議做法（衛教參考，非醫療診斷；危急請就醫）。</div>
     ${body}
@@ -4291,7 +4293,7 @@ function renderAdvisor(){
 /* ---- 就醫準備單：一頁帶去給醫師 ---- */
 function buildDoctorSheet(){
   const p=state.profile||{}, L=labLatest(), v=k=>L[k]!=null?parseFloat(L[k].v):null;
-  const date=new Date().toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'});
+  const date=twDate();
   const sec=[]; // {title, items:[]}
   // 基本資料
   const basic=[];
@@ -4313,7 +4315,7 @@ function buildDoctorSheet(){
     vitalsUnusual().forEach(u=>it.push(u.name+'近一週平均 '+u.avg+'，平常約 '+u.base)); if(it.length)sec.push({title:'居家紀錄',items:it}); }
   // 篩檢紀錄
   const fdoc=(typeof latestScreen==='function')?latestScreen('fobt'):null;
-  if(fdoc&&fdoc.date)sec.push({title:'篩檢紀錄',items:['糞便潛血 '+new Date(fdoc.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'})+'：'+(fdoc.result==='pos'?'陽性':fdoc.result==='neg'?'陰性':'—')]});
+  if(fdoc&&fdoc.date)sec.push({title:'篩檢紀錄',items:['糞便潛血 '+twDate(fdoc.date)+'：'+(fdoc.result==='pos'?'陽性':fdoc.result==='neg'?'陰性':'—')]});
   // 用藥交互作用
   const ix=(typeof medInteractions==='function'?medInteractions():[]).filter(x=>x.sev!=='low').map(x=>x.pairs[0][0].split(/[ （(]/)[0]+' × '+x.pairs[0][1].split(/[ （(]/)[0]+'（'+x.why+'）');
   if(ix.length)sec.push({title:'可能需注意的併用組合',items:ix});
@@ -4451,7 +4453,7 @@ function buildHealthContext(){
   const ix=(typeof medInteractions==='function'?medInteractions():[]).filter(x=>x.sev!=='low').map(x=>{const pr=x.pairs[0];return pr[0].split(/[ （(]/)[0]+'×'+pr[1].split(/[ （(]/)[0]+'（'+x.why+'）';});
   if(ix.length)P.push('【用藥交互作用提醒】'+ix.join('；'));
   // 影像／病理（含中文）
-  const reps=(state.reports||[]).slice().sort((a,b)=>new Date(b.date||0)-new Date(a.date||0)).slice(0,6).map(x=>x.name+(x.date?'（'+new Date(x.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'})+'）':'')+'：'+(String(x.findingsZh||x.findings||'').slice(0,120)));
+  const reps=(state.reports||[]).slice().sort((a,b)=>new Date(b.date||0)-new Date(a.date||0)).slice(0,6).map(x=>x.name+(x.date?'（'+twDate(x.date)+'）':'')+'：'+(String(x.findingsZh||x.findings||'').slice(0,120)));
   if(reps.length)P.push('【近期影像／病理報告】\n'+reps.join('\n'));
   // 手術
   const surs=(state.surgeries||[]).slice().sort((a,b)=>new Date(b.date||0)-new Date(a.date||0)).slice(0,10).map(s=>s.name+(s.date?'（'+new Date(s.date).getFullYear()+'）':''));
@@ -4461,7 +4463,7 @@ function buildHealthContext(){
   if(dxL.length)P.push('【健保就醫診斷（病史）】'+dxL.join('、'));
   // 篩檢紀錄
   const fscr=(typeof latestScreen==='function')?latestScreen('fobt'):null;
-  if(fscr&&fscr.date)P.push('【篩檢】糞便潛血 '+new Date(fscr.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'})+'：'+(fscr.result==='pos'?'陽性':fscr.result==='neg'?'陰性':'—'));
+  if(fscr&&fscr.date)P.push('【篩檢】糞便潛血 '+twDate(fscr.date)+'：'+(fscr.result==='pos'?'陽性':fscr.result==='neg'?'陰性':'—'));
   // 個人目標
   const goals=state.goals||{}, gtxt=Object.keys(goals).filter(k=>goals[k]!=null).map(k=>{const g=GOAL_DEFS.find(x=>x.k===k),c=goalCurrent(k);return g?g.label+' 目前'+(c==null?'無資料':c)+' / 目標'+(g.dir==='below'?'≤':'≥')+goals[k]:'';}).filter(Boolean).join('、');
   if(gtxt)P.push('【個人目標】'+gtxt);
@@ -4652,7 +4654,7 @@ function renderReport(){
   document.getElementById('repActions').innerHTML=recs.length?recs.slice(0,12).map(rc=>`<div class="rec p${rc.pri}"><div class="rec-icon">${rc.icon}</div><div class="rec-body"><div class="rec-title">${rc.title}</div><div class="rec-desc">${rc.desc}</div>${rc.src?`<div class="rec-gain">🔗 觸發：${rc.src}</div>`:''}<div style="margin-top:6px;"><button class="btn bg" style="padding:4px 11px;font-size:.72rem;" onclick="addRecHabit('${(rc.habit||rc.title).replace(/'/g,'')}')">➕ 加為每日習慣</button></div></div></div>`).join(''):'<div class="hint">🎉 目前沒有需優先處理的項目，請維持良好習慣。</div>';
   // 時間軸
   const tl=buildTimeline();
-  document.getElementById('repTimeline').innerHTML=tl.length?tl.map(e=>`<div class="hb"><div class="hb-l"><span class="hb-icon">${e.icon}</span><span style="font-size:.8rem;">${e.text}</span></div><div class="hint" style="white-space:nowrap;">${new Date(e.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'})}</div></div>`).join(''):'<div class="hint">尚無紀錄。</div>';
+  document.getElementById('repTimeline').innerHTML=tl.length?tl.map(e=>`<div class="hb"><div class="hb-l"><span class="hb-icon">${e.icon}</span><span style="font-size:.8rem;">${e.text}</span></div><div class="hint" style="white-space:nowrap;">${twDate(e.date)}</div></div>`).join(''):'<div class="hint">尚無紀錄。</div>';
 }
 function crossInsights(L,r,p){
   const out=[]; const v=k=>L[k]!=null?parseFloat(L[k].v):null;
@@ -4897,7 +4899,7 @@ function renderTrend(){
   let html='<tr><th>日期</th><th>健康分</th><th>體重</th><th>BMI</th><th>血壓</th><th>血糖</th><th>生理齡</th><th>報告</th></tr>';
   [...h].reverse().forEach(s=>{
     const rep=s.img?`<a class="link" onclick="fbViewReport('${s.id}')" style="cursor:pointer;">${s.imgKind==='pdf'?'📄':'📷'}</a>`:'—';
-    html+=`<tr><td>${new Date(s.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'})}</td>
+    html+=`<tr><td>${twDate(s.date)}</td>
     <td class="num">${s.score??'—'}</td><td class="num">${s.weight??'—'}</td><td class="num">${s.bmi??'—'}</td>
     <td class="num">${s.sbp?s.sbp+'/'+(s.dbp||'?'):'—'}</td><td class="num">${s.glucose??'—'}</td><td class="num">${s.bio??'—'}</td>
     <td style="text-align:center;">${rep}</td></tr>`;
@@ -5237,7 +5239,7 @@ function careScreenings(){
     if(a>=40)out.push({label:'成人預防保健健檢',detail:'40–64 歲每 3 年、65 歲以上每年一次（國健署補助）'});
     if(a>=45&&a<=74){
       const f=(typeof latestScreen==='function')?latestScreen('fobt'):null;
-      if(f&&f.date){ const ymd=new Date(f.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'});
+      if(f&&f.date){ const ymd=twDate(f.date);
         const ageD=(Date.now()-new Date(f.date).getTime())/864e5;
         if(f.result==='pos')out.push({label:'大腸癌篩檢（糞便潛血）',detail:'⚠️ 最近一次（'+ymd+'）為<b>陽性</b>，建議與醫師討論安排大腸鏡進一步檢查',flag:'alert'});
         else if(ageD<=730)out.push({label:'大腸癌篩檢（糞便潛血）',detail:'✅ 已於 '+ymd+' 完成'+(f.result==='neg'?'（陰性）':'')+'，約每 2 年再篩一次',flag:'done'});
@@ -5310,7 +5312,7 @@ function renderLabs(){
   const present=LAB_ORDER.filter(k=>latest[k]!==undefined);
   document.getElementById('labsLatest').innerHTML=present.map(k=>{
     const m=LAB_META[k],fl=labFlag(k,latest[k].v),col=FLAG_COLOR[fl],ic=FLAG_ICON[fl];
-    return `<div class="sc${fl==='crit'?' crit':''}" style="border-left-color:${col};cursor:pointer;" title="點一下可修正或刪除這筆數值" onclick="openLabEditor('${latest[k].id}')"><div class="sv" style="color:${col};">${ic?ic+' ':''}${latest[k].v}<small> ${m.unit}</small></div><div class="sl">${m.label} · ${new Date(latest[k].date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'})} <span style="opacity:.6;">✏️</span></div></div>`;
+    return `<div class="sc${fl==='crit'?' crit':''}" style="border-left-color:${col};cursor:pointer;" title="點一下可修正或刪除這筆數值" onclick="openLabEditor('${latest[k].id}')"><div class="sv" style="color:${col};">${ic?ic+' ':''}${latest[k].v}<small> ${m.unit}</small></div><div class="sl">${m.label} · ${twDate(latest[k].date)} <span style="opacity:.6;">✏️</span></div></div>`;
   }).join('');
   // 異常警示：嚴重(crit) / 過高(high)
   const critList=present.filter(k=>labFlag(k,latest[k].v)==='crit');
@@ -5372,20 +5374,20 @@ function renderLabs(){
   }else{wrap.style.display='none';}
   document.getElementById('labHistTable').innerHTML=
     '<tr><th>日期</th><th>'+LAB_META[curLab].label+'（'+LAB_META[curLab].unit+'）</th><th>狀態</th></tr>'+
-    [...series].reverse().map(s=>{const fl=labFlag(curLab,s.value);return `<tr><td>${new Date(s.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'})}</td><td class="num" style="color:${FLAG_COLOR[fl]};">${s.value}</td><td style="color:${FLAG_COLOR[fl]};font-size:.72rem;">${FLAG_ICON[fl]?FLAG_ICON[fl]+' ':''}${flagTxt(curLab,s.value)}</td></tr>`;}).join('');
+    longRows([...series].reverse()).map(s=>{const fl=labFlag(curLab,s.value);return `<tr><td>${twDate(s.date)}</td><td class="num" style="color:${FLAG_COLOR[fl]};">${s.value}</td><td style="color:${FLAG_COLOR[fl]};font-size:.72rem;">${FLAG_ICON[fl]?FLAG_ICON[fl]+' ':''}${flagTxt(curLab,s.value)}</td></tr>`;}).join('')+longRowsMore(series);
   // 全部紀錄
   let head='<tr><th>日期</th><th>來源</th>'+present.map(k=>'<th>'+LAB_META[k].label+'</th>').join('')+'<th>操作</th></tr>';
   // 健保紀錄若日期落在近 30 天內，可能誤取到下載/建檔日而非採檢日 → 標「待確認」供人工核對
   const nowMs=Date.now(), SUSPECT_MS=30*864e5; let suspectN=0;
-  const body=[...valLabs].sort((a,b)=>new Date(b.date)-new Date(a.date)).map(e=>{
+  const body=longRows([...valLabs].sort((a,b)=>new Date(b.date)-new Date(a.date))).map(e=>{
     const suspect=(e.source==='nhi'&&(nowMs-new Date(e.date).getTime())<SUSPECT_MS); if(suspect)suspectN++;
-    const dcell='<td style="white-space:nowrap;">'+new Date(e.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'})+
+    const dcell='<td style="white-space:nowrap;">'+twDate(e.date)+
       (suspect?' <span title="此日期接近匯入/下載日，可能非真正採檢日，請點右方 ✏️ 核對修正" style="color:var(--warn);cursor:help;">⚠️</span>':'')+'</td>';
     return '<tr>'+dcell+'<td style="font-size:.72rem;">'+(SRC_LABEL[e.source]||e.source||'—')+'</td>'+
       present.map(k=>{const v=e.values&&e.values[k];if(v==null)return '<td class="num">—</td>';const fl=labFlag(k,v);return '<td class="num" style="color:'+FLAG_COLOR[fl]+';">'+v+'</td>';}).join('')+
       '<td style="white-space:nowrap;"><a class="link" style="cursor:pointer;" onclick="openLabEditor(\''+e.id+'\')">✏️</a>　<a class="link" style="cursor:pointer;color:var(--err);" onclick="labDelete(\''+e.id+'\')">🗑️</a></td></tr>';
   }).join('');
-  document.getElementById('labAllTable').innerHTML=head+body;
+  document.getElementById('labAllTable').innerHTML=head+body+longRowsMore(valLabs);
   const dh=document.getElementById('labDateHint');
   if(dh){ if(suspectN){ dh.style.display='block'; dh.innerHTML='⚠️ 有 <b>'+suspectN+'</b> 筆健保紀錄的日期落在近 30 天內，<b>可能是下載/建檔日而非真正採檢日</b>。請對照你的實際報告，點該列的 ✏️ 修正日期（若確實是近期抽血，忽略即可）。'; }
     else dh.style.display='none'; }
@@ -5405,12 +5407,12 @@ function renderLabFlat(){
   const cntEl=document.getElementById('labFlatCount');if(cntEl)cntEl.textContent='共 '+rows.length+' 項';
   document.getElementById('labFlatTable').innerHTML=
     '<tr><th>日期</th><th>檢驗項目</th><th>數值</th><th>狀態</th></tr>'+
-    rows.map(r=>{ const fl=r.std?labFlag(r.key,r.val):'ok'; const col=FLAG_COLOR[fl], ic=FLAG_ICON[fl];
-      return '<tr><td style="white-space:nowrap;">'+new Date(r.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'})+'</td>'+
+    longRows(rows).map(r=>{ const fl=r.std?labFlag(r.key,r.val):'ok'; const col=FLAG_COLOR[fl], ic=FLAG_ICON[fl];
+      return '<tr><td style="white-space:nowrap;">'+twDate(r.date)+'</td>'+
         '<td>'+esc(r.name)+'</td>'+
         '<td class="num" style="color:'+col+';font-weight:700;">'+esc(String(r.val))+(r.unit?' <span class="hint">'+esc(r.unit)+'</span>':'')+'</td>'+
         '<td style="color:'+col+';font-size:.72rem;white-space:nowrap;">'+(r.std?((ic?ic+' ':'')+flagTxt(r.key,r.val)):'—')+'</td></tr>';
-    }).join('');
+    }).join('')+longRowsMore(rows);
   card.style.display='block';
 }
 // 其他檢驗（未歸類）：健保中名稱較特殊、未對應標準代碼的檢驗項目，一併保存不遺漏
@@ -5423,7 +5425,7 @@ function renderLabsExtra(){
   const cntEl=document.getElementById('labsExtraCount');if(cntEl)cntEl.textContent='共 '+rows.length+' 項';
   document.getElementById('labsExtraTable').innerHTML=
     '<tr><th>日期</th><th>項目</th><th>數值</th></tr>'+
-    rows.map(r=>'<tr><td style="white-space:nowrap;">'+new Date(r.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'})+'</td><td>'+esc(r.name)+'</td><td class="num">'+esc(String(r.val))+'</td></tr>').join('');
+    rows.map(r=>'<tr><td style="white-space:nowrap;">'+twDate(r.date)+'</td><td>'+esc(r.name)+'</td><td class="num">'+esc(String(r.val))+'</td></tr>').join('');
   card.style.display='block';
 }
 function renderLabAnalysis(present){
@@ -5449,12 +5451,12 @@ function renderLabSingle(labs){
   if(!sorted.length){const sel0=document.getElementById('labRecordSel');if(sel0)sel0.innerHTML='';const t0=document.getElementById('labSingleTable');if(t0)t0.innerHTML='';return;}
   if(!labSingleId||!sorted.some(e=>e.id===labSingleId))labSingleId=sorted[0].id;
   const sel=document.getElementById('labRecordSel');
-  sel.innerHTML=sorted.map(e=>`<option value="${e.id}"${e.id===labSingleId?' selected':''}>${new Date(e.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'})}　${SRC_LABEL[e.source]||e.source||''}　(${Object.keys(e.values||{}).length} 項)</option>`).join('');
+  sel.innerHTML=sorted.map(e=>`<option value="${e.id}"${e.id===labSingleId?' selected':''}>${twDate(e.date)}　${SRC_LABEL[e.source]||e.source||''}　(${Object.keys(e.values||{}).length} 項)</option>`).join('');
   const rec=sorted.find(e=>e.id===labSingleId);
   const t=document.getElementById('labSingleTable');
   if(!rec){t.innerHTML='';return;}
   const keys=LAB_ORDER.filter(k=>rec.values&&rec.values[k]!=null);
-  const recDate=new Date(rec.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'});
+  const recDate=twDate(rec.date);
   t.innerHTML='<tr><th>檢驗日期</th><th>項目</th><th>數值</th><th>狀態</th></tr>'+
     keys.map(k=>{const v=rec.values[k],fl=labFlag(k,v);return `<tr><td style="white-space:nowrap;color:var(--g600);font-size:.8rem;">${recDate}</td><td>${LAB_META[k].label}</td><td class="num" style="color:${FLAG_COLOR[fl]};font-weight:700;">${v} <span class="hint">${LAB_META[k].unit}</span></td><td style="color:${FLAG_COLOR[fl]};font-size:.72rem;">${FLAG_ICON[fl]?FLAG_ICON[fl]+' ':''}${flagTxt(k,v)}</td></tr>`;}).join('')+
     `<tr><td colspan="4" class="hint" style="padding-top:8px;">來源：${SRC_LABEL[rec.source]||rec.source||'—'}　·　檢驗日期：${recDate}</td></tr>`;
@@ -5510,7 +5512,7 @@ function showLabParseCheck(){
       const dfs=Object.keys(s.row).filter(kk=>dateShaped(String(s.row[kk]==null?'':s.row[kk]).trim()))
         .map(kk=>{const v=String(s.row[kk]).trim();const pp=parseFlexDate(v);const iso=pp?pp.slice(0,10):'無法解析';const use=(iso===chosen)?' ⬅️ 目前採用':'';return '　'+esc(kk)+' = '+esc(v)+' → '+iso+use;});
       const dtBlock=dfs.length?('📅 此列日期欄位：\n'+dfs.join('\n')):'📅 此列未偵測到日期欄位';
-      const dt=s.date?new Date(s.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'}):'—';
+      const dt=s.date?twDate(s.date):'—';
       return `<div style="margin-bottom:12px;"><div style="font-weight:700;">${LAB_META[k]?LAB_META[k].label:k} → 取值 <span style="color:var(--pri);">${esc(String(s.picked))}</span> <span class="hint">（採用日期 ${dt}）</span></div>`+
         `<pre style="white-space:pre-wrap;word-break:break-word;font-size:.66rem;background:#fff6e5;border:1px solid #f0c674;border-radius:6px;padding:8px;margin:4px 0;">${dtBlock}</pre>`+
         `<pre style="white-space:pre-wrap;word-break:break-word;font-size:.62rem;background:var(--g100);border-radius:6px;padding:8px;">${rowStr}</pre></div>`;
@@ -6171,7 +6173,7 @@ function renderMedStats(){
   const el=document.getElementById('medsStats'); if(!el)return;
   const stats=medStats();
   if(!stats.length){ el.innerHTML='<div class="hint">尚無可統計的藥品（已排除掛號費、檢查、處置等非藥品項目）。</div>'; return; }
-  const fmt=t=>t?new Date(t).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'}):'—';
+  const fmt=t=>t?twDate(t):'—';
   const lvlCol={watch:'var(--warn)',chronic:'var(--ok)'};
   const lvlBg={watch:'#fffbeb',chronic:'#f0fdf4'};
   const lvlTag={watch:'⚠️ 長期使用注意',chronic:'💠 慢性病用藥'};
@@ -6197,7 +6199,7 @@ function renderMeds(){
   document.getElementById('medsCount').textContent='共 '+meds.length+' 筆';
   // 摘要：不重複藥品數、最近日期、近 90 天用藥
   const uniq=new Set(meds.map(m=>m.name)).size;
-  const latest=meds[0].date?new Date(meds[0].date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'}):'—';
+  const latest=meds[0].date?twDate(meds[0].date):'—';
   const cut=Date.now()-90*864e5;
   const recent=meds.filter(m=>m.date&&new Date(m.date).getTime()>=cut);
   const recentNames=[...new Set(recent.map(m=>m.name))];
@@ -6224,7 +6226,7 @@ function renderMeds(){
       e.count++; if(t2>=e.last){e.last=t2;e.lastDays=m.days!=null?m.days:e.lastDays;e.lastSrc=m.source;}});
     const groups=Object.values(g).sort((a,b)=>b.last-a.last);
     t.innerHTML='<tr><th>藥品</th><th>次數</th><th>最近日期</th><th>最近天數</th></tr>'+
-      (groups.length?groups.map(e=>{const d=e.last?new Date(e.last).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'}):'—';
+      (groups.length?groups.map(e=>{const d=e.last?twDate(e.last):'—';
         return `<tr style="cursor:pointer;" onclick="medDrill('${esc(e.name).replace(/'/g,'')}')"><td><b>${esc(e.name)}</b></td><td class="num">${e.count}</td><td style="white-space:nowrap;">${d}</td><td style="white-space:nowrap;">${e.lastDays!=null?e.lastDays+' 天':'—'}</td></tr>`;
       }).join(''):'<tr><td colspan="4" class="hint">無符合藥品</td></tr>');
     if(hint)hint.textContent='依藥品歸併：'+groups.length+' 種'+(q?'（符合「'+esc(medSearch)+'」）':'');
@@ -6232,7 +6234,7 @@ function renderMeds(){
     const cap=400, show=filtered.slice(0,cap);
     t.innerHTML='<tr><th>日期</th><th>藥品</th><th>用法用量</th><th>天數/數量</th><th>來源</th><th></th></tr>'+
       (show.length?show.map(m=>{
-        const d=m.date?new Date(m.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'}):'—';
+        const d=m.date?twDate(m.date):'—';
         const dq=[m.days!=null?m.days+' 天':'',m.qty||''].filter(Boolean).join(' / ')||'—';
         const src=m.source==='nhi'?('健保'+(MED_KIND_LABEL[m.kind]?'·'+MED_KIND_LABEL[m.kind]:'')):(m.source==='manual'?'手動':(m.source||''));
         const info=[m.dose,m.route].filter(Boolean).join('，')||'—';
@@ -6247,6 +6249,13 @@ let medView='grouped',medSearch='';
 function setMedView(v){medView=v;renderMeds();}
 function medSearchChanged(v){medSearch=v;renderMeds();}
 function medDrill(name){medView='list';medSearch=name;const el=document.getElementById('medSearch');if(el)el.value=name;const seg=document.getElementById('medViewSeg');renderMeds();window.scrollTo(0,document.getElementById('medsTable').offsetTop-80);}
+// 共用日期格式器：重複使用同一個 Intl 物件，資料多時比逐筆 toLocaleDateString 快很多
+const _twFmt=new Intl.DateTimeFormat('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'});
+function twDate(d){ const x=arguments.length?new Date(d):new Date(); return isNaN(x)?'日期不明':_twFmt.format(x); }
+// 長表格先顯示最近 LONG_ROWS 筆，需要時再一次展開
+const LONG_ROWS=200; let longRowsAll=false;
+function longRows(a){ return longRowsAll?a:a.slice(0,LONG_ROWS); }
+function longRowsMore(a){ return (longRowsAll||a.length<=LONG_ROWS)?'':`<tr><td colspan="99" style="text-align:center;padding:10px;">先顯示最近 ${LONG_ROWS} 筆，共 ${a.length} 筆　<a class="link" style="cursor:pointer;" onclick="longRowsAll=true;renderLabs()">顯示全部</a></td></tr>`; }
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
 function openMedEditor(id){
   const editing=id?((state.meds||[]).find(m=>m.id===id)):null;
@@ -6413,7 +6422,7 @@ function dxSummary(){
 }
 function dxCardHtml(){
   const S=dxSummary(); if(!S.length)return '';
-  const rows=S.slice(0,12).map(d=>`<div style="padding:4px 10px;margin:4px 0;background:var(--g100);border-radius:6px;font-size:.82rem;line-height:1.5;"><b>${esc(d.name)}</b> <span class="hint">${esc(d.code)}${d.count>1?'・'+d.count+' 次':''}${d.last?'・最近 '+new Date(d.last).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'}):''}</span></div>`).join('');
+  const rows=S.slice(0,12).map(d=>`<div style="padding:4px 10px;margin:4px 0;background:var(--g100);border-radius:6px;font-size:.82rem;line-height:1.5;"><b>${esc(d.name)}</b> <span class="hint">${esc(d.code)}${d.count>1?'・'+d.count+' 次':''}${d.last?'・最近 '+twDate(d.last):''}</span></div>`).join('');
   return collapCard('🩺 健保就醫診斷（病史）',S.length,'ICD 病史',
     `<div class="hint" style="margin-bottom:6px;line-height:1.6;">由健保就醫紀錄的 ICD 診斷整理，供回顧與就醫參考。以醫師與健保紀錄為準；同一疾病可能因不同院所編碼略有差異。</div>`+
     rows+(S.length>12?`<div class="hint" style="margin-top:4px;">…等共 ${S.length} 項</div>`:''));
@@ -6424,7 +6433,7 @@ function renderSurgeries(){
   if(!surs.length){ if(empty)empty.style.display='block'; if(content)content.style.display='none'; return; }
   if(empty)empty.style.display='none'; if(content)content.style.display='block';
   document.getElementById('surCount').textContent='共 '+surs.length+' 筆';
-  const latest=surs[0].date?new Date(surs[0].date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'}):'—';
+  const latest=surs[0].date?twDate(surs[0].date):'—';
   const yrAgo=Date.now()-365*864e5;
   const recent=surs.filter(s=>s.date&&new Date(s.date).getTime()>=yrAgo);
   document.getElementById('surSummary').innerHTML=
@@ -6433,7 +6442,7 @@ function renderSurgeries(){
   const t=document.getElementById('surTable');
   t.innerHTML='<tr><th>日期</th><th>手術／處置</th><th>相關診斷</th><th>院所</th><th></th></tr>'+
     surs.map(s=>{
-      const d=s.date?new Date(s.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'}):'—';
+      const d=s.date?twDate(s.date):'—';
       return `<tr><td style="white-space:nowrap;">${d}</td><td><b>${esc(s.name)}</b></td>`+
         `<td class="hint">${esc(s.dx||'—')}</td><td class="hint" style="white-space:nowrap;">${esc(s.hospital||'')}</td>`+
         `<td style="white-space:nowrap;"><span onclick="openSurEditor('${s.id}')" style="cursor:pointer;color:var(--acc);">✏️</span> <span onclick="surDelete('${s.id}')" style="cursor:pointer;color:var(--err);">🗑️</span></td></tr>`;
@@ -6484,7 +6493,7 @@ function renderDx(){
   const empty=document.getElementById('dxEmpty'),content=document.getElementById('dxContent');
   if(!dxs.length&&!scr.length){ if(empty)empty.style.display='block'; if(content)content.style.display='none'; return; }
   if(empty)empty.style.display='none'; if(content)content.style.display='block';
-  const fmt=d=>d?new Date(d).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'}):'—';
+  const fmt=d=>d?twDate(d):'—';
   document.getElementById('dxCount').textContent='共 '+dxs.length+' 筆';
   document.getElementById('dxTable').innerHTML=
     '<tr><th>日期</th><th>診斷</th><th>ICD</th><th>院所</th><th></th></tr>'+
@@ -6680,7 +6689,7 @@ function renderReports(){
   bar.innerHTML=untrans?`<button class="btn bp" style="padding:6px 13px;font-size:.78rem;" onclick="translateAllReportsLocal()">🌐 內建翻譯全部（免金鑰・${untrans} 筆）</button>`+(aiHasKey(state.settings)?` <button class="btn bg" style="padding:6px 13px;font-size:.78rem;" onclick="translateAllReports()">✨ AI 翻譯全部</button>`:''):'';
   const t=document.getElementById('rptList');
   t.innerHTML=reps.map(r=>{
-    const d=r.date?new Date(r.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'}):'—';
+    const d=r.date?twDate(r.date):'—';
     const en=r.findings?`<div style="font-size:.76rem;color:var(--g600);margin-top:5px;white-space:pre-wrap;word-break:break-word;"><b>原文：</b>${esc(r.findings)}</div>`:'';
     const zh=r.findingsZh?`<div style="font-size:.8rem;color:var(--g900);margin-top:6px;white-space:pre-wrap;word-break:break-word;background:var(--pril);border-radius:8px;padding:8px;"><b>🌐 中文：</b>${esc(r.findingsZh)}</div>`:'';
     const tbtn=r.findings&&!r.findingsZh?`<button class="btn bp" style="padding:4px 10px;font-size:.72rem;" onclick="translateReportLocal('${r.id}')">🌐 內建翻譯（免金鑰）</button>`+(aiHasKey(state.settings)?` <button class="btn bg" style="padding:4px 10px;font-size:.72rem;" onclick="translateReport('${r.id}')">✨ AI 翻譯</button>`:''):'';
@@ -6881,7 +6890,7 @@ function todayKey(){return localDayKey();}
 function dayOf(v){ if(!v)return ''; const s=String(v); if(/^\d{4}-\d{2}-\d{2}$/.test(s))return s; const d=new Date(v); return isNaN(d)?s.slice(0,10):localDayKey(d); }
 function dayKeyAgo(i){ const d=new Date(); d.setDate(d.getDate()-i); return localDayKey(d); }
 function renderHabits(){
-  document.getElementById('habitDate').textContent='· '+new Date().toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'});
+  document.getElementById('habitDate').textContent='· '+twDate();
   const tk=todayKey();
   const today=state.habits[tk]||{};
   const list=document.getElementById('habitList');list.innerHTML='';
@@ -6889,7 +6898,7 @@ function renderHabits(){
     const on=!!today[h.id];
     const streak=calcStreak(h.id);
     const row=document.createElement('div');row.className='hb';
-    row.innerHTML=`<div class="hb-l"><span class="hb-icon">${h.icon}</span><span>${h.name}</span>
+    row.innerHTML=`<div class="hb-l"><span class="hb-icon">${esc(h.icon)}</span><span>${esc(h.name)}</span>
       ${h.custom?'<span class="hint" style="font-size:.62rem;">自訂</span>':''}
       ${streak>1?`<span class="streak">🔥${streak}天</span>`:''}
       ${h.custom?`<span onclick="removeCustomHabit('${h.id}')" style="cursor:pointer;color:var(--g400);font-size:.9rem;margin-left:4px;">✕</span>`:''}</div>`;
@@ -7248,7 +7257,7 @@ function renderMedScore(){
     chk('labileINR','服用 warfarin 且 INR 不穩定')+`</div>`);
   el.innerHTML=cards.join('')+`<div class="foot" style="text-align:left;padding:0 4px;">📚 依據：Goff DC 2013 ACC/AHA、Lindström & Tuomilehto 2003 FINDRISC、Inker 2021 CKD-EPI、Sterling 2006 FIB-4、Bedogni 2006 FLI、NCEP ATP III、Simental-Mendía 2008 TyG、Lloyd-Jones 2022 AHA Life’s Essential 8、Lip 2010 CHA₂DS₂-VASc、Pisters 2010 HAS-BLED、Koh 2001 OSTA、Angulo 2007 NAFLD Fibrosis Score、Wai 2003 APRI、Woolcott & Bergman 2018 RFM、Nathan 2008 ADAG（eAG）、Payne 1973 校正鈣。此頁為衛教參考、非醫療診斷；請以醫師判讀為準。</div>`;
 }
-const APP_VERSION='2026.12.22-loop5';
+const APP_VERSION='2026.12.29-loop4';
 // 最簡易的雲端備份：叫出手機原生「分享」面板，讓使用者直接「儲存到雲端硬碟」（免任何設定、免 OAuth）；
 // 不支援分享（多為桌機）時自動退回下載檔案。本機資料照常保留，單機＋雲端共存。
 async function shareOrDownloadBackup(){
