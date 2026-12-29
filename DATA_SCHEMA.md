@@ -230,7 +230,7 @@
 
 ## 6.4 `reminders[]`、`goals{}`、`mhx{}`（提醒、個人目標、病史勾選）
 
-- `reminders[]`：提醒（用藥／回診／復健／檢驗／量測／喝水／自訂）。欄位 `{id, type, title, freq(once|daily|weekly|monthly|months), time, startDate, weekday, interval, note, enabled, doneDates[], apptDate?, apptTime?, createdAt}`。建議後端表：`reminders`。
+- `reminders[]`：提醒（用藥／回診／復健／檢驗／量測／喝水／自訂）。欄位 `{id, type, title, freq(once|daily|weekly|monthly|months), time, startDate, weekday, interval, note, enabled, doneDates[], apptDate?, apptTime?, createdAt, autoSig?, autoBase?, doneAt?, doneNote?}`（`autoBase`＝自動排定時該檢驗最新一筆的時間，之後有更新結果即自動結案；`doneNote`＝結案原因）。建議後端表：`reminders`。
 - `goals{}`：個人健康目標，`{ metric: 目標值 }`（metric ∈ sbp/dbp/ldl/hba1c/glucose/tg/hdl/ua/egfr/weight/waist）。
 - `mhx{}`：病史勾選布林值 `{ af, chf, stroke, vascular, bleed, antiplt, alcohol, labileINR }`，供 CHA₂DS₂-VASc／HAS-BLED 評分。
 - `footAssess[]`：垂足外觀 AI 評估歷程，`{ ts, side, severity, observations[], advice[], gait[], dorsiflexion, thumb(base64 小縮圖) }`，上限 8 筆，供追蹤外觀變化。建議後端表：`foot_assessments`。
@@ -240,8 +240,10 @@
 ## 6.5 `symptoms[]`、`phq2`、`agent{}`（健康狀況辨識與自主代理人）
 
 - `symptoms[]`：自述症狀 `{k, ts}`；一般症狀 30 天內有效，紅旗症狀（`rf_*`）3 天內有效。建議後端表：`symptom_reports`。
+- `checkins[]`：每日回報另可含 `ankleA`／`ankleP`（主動／被動腳踝背屈角度，度，往上為正）。
+- `result.model`：評分公式版本；與程式的 `SCORE_MODEL` 不同時，開啟會自動重算。
 - `phq2`：`{a, b, ts}`，各 0–3 分（近兩週 PHQ-2 兩題）。
-- `agent{}`：代理人狀態 `{sig, lastRun, snap{condId:{st,conf,name}}, msnap{metric:{v,t,f}}, asked{symKey:ms}, log[≤80], unseen, aiText, aiTs}`。`snap`／`msnap` 為上次巡檢快照，用於偵測「新匯入後變差」；`log[]` 事件型別：`worse|better|new|up|clear|sched|baseline`。多為可重算的衍生資料，移轉時可選擇不入庫。
+- `agent{}`：代理人狀態 `{sig, lastRun, snap{condId:{st,conf,name}}, msnap{metric:{v,t,f}}, asked{symKey:ms}, log[≤80], unseen, aiText, aiTs, declined{autoSig:ms}, week}`。`declined` 為使用者撤銷過的自動提醒（180 天內不再重排）。`snap`／`msnap` 為上次巡檢快照，用於偵測「新匯入後變差」；`log[]` 事件型別：`worse|better|new|up|clear|sched|baseline`。多為可重算的衍生資料，移轉時可選擇不入庫。
 - `settings.agentLevel`：0 觀察／1 建議／2 自動（預設 2）。
 - **雲端同步**：Firestore `users/{uid}/lifespan/data` 另含 `dx[]`、`screen[]`、`symptoms[]`、`phq2`、`agentLevel`、`agent{snap,msnap,lastRun,asked,log≤30,aiText}`、`reminders[]`、`remGone{id:ms}`（刪除墓碑，避免已刪提醒被合併復活；同 `autoSig` 只留最早一筆）；拉取時 `agentMerge()` 依 id／`k|ts` 去重合併，PHQ-2 取較新、巡檢快照取 `lastRun` 較新者，避免換裝置後重複警告。
 
@@ -251,7 +253,7 @@
 
 ## 7. `settings`（本機設定，一般不入庫）
 
-`{ gemini, openai, engine, gas, autosync, fb, fbEmail, dailyAlert, lang, fontScale, remindSilent, visitAheadDays, visitAheadTime, gcalClientId, gdriveLast }` — 含 API 金鑰、OAuth Client ID 與 Firebase 設定，**屬機敏／裝置本機資訊，移轉時建議排除**。`dailyAlert`（預設 true）控制每日健康警戒彈窗；`gcalClientId` 供 Google 日曆／Drive 同步（公開值、非密鑰）；`fontScale`（預設 1.5）為文字放大倍率。
+`{ gemini, openai, engine, gas, autosync, fb, fbEmail, dailyAlert, lang, fontScale, remindSilent, visitAheadDays, visitAheadTime, gcalClientId, gdriveLast, fileLast }` — 含 API 金鑰、OAuth Client ID 與 Firebase 設定，**屬機敏／裝置本機資訊，移轉時建議排除**。`dailyAlert`（預設 true）控制每日健康警戒彈窗；`gcalClientId` 供 Google 日曆／Drive 同步（公開值、非密鑰）；`fontScale`（預設 1.5）為文字放大倍率。
 
 ---
 
