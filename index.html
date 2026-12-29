@@ -1736,7 +1736,14 @@ let charts={};
 function chartReady(){return typeof Chart!=='undefined';}
 
 function load(){
-  let s; try{s=JSON.parse(localStorage.getItem(LS_KEY))||defaults();}catch(e){return defaults();}
+  let s; const raw=localStorage.getItem(LS_KEY);
+  try{ s=JSON.parse(raw)||defaults(); if(typeof s!=='object'||Array.isArray(s))throw new Error('bad'); }
+  catch(e){ // 讀不出來時先留住原始內容，否則下一次存檔就會蓋掉使用者的全部紀錄
+    try{ if(raw&&!localStorage.getItem(LS_KEY+'_corrupt'))localStorage.setItem(LS_KEY+'_corrupt',raw); }catch(_){}
+    window.__lsLoadFailed=true; return defaults(); }
+  return migrateState(s);
+}
+function migrateState(s){
   // 一次性清理：舊版解析器匯入的健保檢驗可能把「區碼(4)」當成值、且日期記成匯入當天，
   // 會遮蓋重匯後的正確資料。清掉一次舊的健保檢驗（保留手動輸入），請使用者重匯一次即乾淨。
   try{
@@ -1784,7 +1791,12 @@ function defaults(){
   return {profile:null, result:null, history:[], labs:[], meds:[], surgeries:[], reports:[], dx:[], screen:[], reminders:[], mhx:{}, goals:{sbp:130,ldl:130,hba1c:7}, qa:[], symptoms:[], agent:{}, phq2:null, habits:{}, customHabits:[], settings:{agentLevel:2,gemini:'',openai:'',engine:'auto',gas:'',autosync:false,fb:'',fbEmail:'',dailyAlert:true,lang:'zh',gcalClientId:'',visitAheadDays:1,visitAheadTime:'07:00',remindSilent:true,fontScale:1.5,autoBackup:false}, dietVal:3, stressVal:3};
 }
 let _srchIdx=null;
-function save(){_srchIdx=null;localStorage.setItem(LS_KEY,JSON.stringify(state));scheduleAutoBackup();try{cloudSyncRecordsSoon();}catch(e){}try{agentSoon('save');}catch(e){}}
+let _saveFailAt=0;
+function save(){_srchIdx=null;
+  try{ localStorage.setItem(LS_KEY,JSON.stringify(state)); }
+  catch(e){ // 空間不足：先丟掉可重建的診斷快取再試一次；仍失敗就明確告知，不能默默遺失
+    try{ localStorage.removeItem('ls_labdiag'); localStorage.setItem(LS_KEY,JSON.stringify(state)); }
+    catch(e2){ if(Date.now()-_saveFailAt>60000){ _saveFailAt=Date.now(); try{ toast('⚠️ 手機儲存空間不足，剛才的變更沒有存進去。請到「設定」匯出備份',8000); }catch(_){} } return false; } }scheduleAutoBackup();try{cloudSyncRecordsSoon();}catch(e){}try{agentSoon('save');}catch(e){} return true;}
 // 自動備份到 Google Drive：開啟且已設 Client ID 時，資料變更後自動（安靜）上傳；授權過一次後不再跳窗
 let _autoBackupTimer=null,_backupDirty=false,_backupInProgress=false;
 function scheduleAutoBackup(){
@@ -1957,9 +1969,9 @@ window.addEventListener('popstate',function(){
 });
 new MutationObserver(()=>{ if(lsNonRootState())lsPushBackGuard(); })
   .observe(document.body,{attributes:true,attributeFilter:['style','class'],subtree:true});
-function toast(msg){
+function toast(msg,ms){
   const t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');
-  clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),2200);
+  clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('show'),ms||2200);
 }
 // 通用 Hub 卡片列表
 function hubCards(elId,items){
@@ -2157,7 +2169,9 @@ function compute(p){
   sub.mental=clamp((5-p.stress)/4*100,0,100);
   // 代謝（血糖）
   let meta=100;
-  if(p.glucose){ if(p.glucose>=126)meta-=45; else if(p.glucose>=100)meta-=20; }
+  // 空腹血糖與 HbA1c 取較嚴重者（與風險模型同一套門檻），只有 HbA1c 時也要反映
+  const dys=Math.max(p.glucose>=126?45:p.glucose>=100?20:0, p.hba1c>=6.5?45:p.hba1c>=5.7?20:0); meta-=dys;
+  if(p.ldl>=160||p.tg>=200)meta-=15; else if(p.ldl>=130||p.tg>=150)meta-=8;
   if(p.chol&&p.hdl){ const ratio=p.chol/p.hdl; if(ratio>=5)meta-=20; else if(ratio>=4)meta-=10; }
   sub.metabolic=clamp(meta,0,100);
 
@@ -2190,7 +2204,7 @@ function compute(p){
   const M=(label,years)=>{ if(years!==0)mods.push({label,years:Math.round(years*10)/10}); };
   if(p.smoke==='current')M('吸菸',-8); else if(p.smoke==='former')M('已戒菸',-2);
   if(p.exercise!=null){ if(p.exercise>=150)M('規律運動',3); else if(p.exercise>=75)M('中等運動',1.5); else if(p.exercise===0)M('久坐不動',-1.5); }
-  if(bmi){ if(bmi>=35)M('重度肥胖',-4); else if(bmi>=30)M('肥胖',-2.5); else if(bmi>=27)M('體重過重',-1); else if(bmi>=18.5)M('健康體重',0.5); else M('體重過輕',-1); }
+  if(bmi){ if(bmi>=35)M('重度肥胖',-4); else if(bmi>=30)M('肥胖',-2.5); else if(bmi>=27)M('體重過重',-1); else if(bmi>=24)M('體重稍重',-0.3); else if(bmi>=18.5)M('健康體重',0.5); else M('體重過輕',-1); }
   M('飲食品質',[0,-2.5,-1,0,1,2.5][p.diet]);
   if(p.sleep!=null){ if(p.sleep>=7&&p.sleep<=9)M('充足睡眠',0.5); else if(p.sleep<6)M('睡眠不足',-2); else if(p.sleep>9)M('睡眠過長',-1); }
   if(p.sbp){ if(p.sbp>=160)M('嚴重高血壓',-3); else if(p.sbp>=140)M('高血壓',-1.5); else if(p.sbp>=130)M('血壓偏高',-0.5); else M('血壓正常',0.5); }
@@ -2201,7 +2215,7 @@ function compute(p){
   let life=base; mods.forEach(m=>life+=m.years);
   life=clamp(life,base-14,base+9);
   life=Math.round(life*10)/10;
-  const potential = Math.abs(mods.filter(m=>m.years<0).reduce((a,m)=>a+m.years,0));
+  const potential = Math.abs(mods.filter(m=>m.years<0&&m.label!=='已戒菸').reduce((a,m)=>a+m.years,0));
 
   return {bmi,whtr,bmr:bmr?Math.round(bmr):null,tdee:tdee?Math.round(tdee):null,
     sub,score,bio,chrono:p.age,life,lifeMods:mods,potential:Math.round(potential*10)/10,
@@ -2523,7 +2537,7 @@ const LAB_CLOUD_UNITS={hba1c:'%',glucose:'mg/dL',ldl:'mg/dL',hdl:'mg/dL',chol:'m
 /* ---- 醫藥紀錄（手術／用藥／診斷／篩檢）同步到雲端後台，Ybot 問「開刀紀錄」才找得到 ---- */
 function recordsForCloud(){
   const out=[];
-  const d10=v=>String(v||'').slice(0,10);
+  const d10=dayOf;
   (state.surgeries||[]).forEach(r=>{ if(r&&r.id)out.push({id:r.id,kind:'surgery',date:d10(r.date),name:r.name||'',detail:r.dx||'',hospital:r.hospital||'',source:r.source||''}); });
   (state.meds||[]).forEach(r=>{ if(r&&r.id)out.push({id:r.id,kind:'med',date:d10(r.date),name:r.name||'',detail:[r.dose,r.route,r.days?r.days+'天':'',r.qty].filter(Boolean).join('；'),hospital:r.prescriber||'',source:r.source||''}); });
   (state.dx||[]).forEach(r=>{ if(r&&r.id)out.push({id:r.id,kind:'dx',date:d10(r.date),name:r.name||'',detail:r.code||'',hospital:r.hospital||'',source:r.source||''}); });
@@ -2569,7 +2583,7 @@ function labsForCloud(){
   const best={};
   (state.labs||[]).forEach(e=>{
     if(!e||!e.values)return;
-    const d=String(e.date||'').slice(0,10);
+    const d=dayOf(e.date);
     Object.keys(e.values).forEach(k=>{
       const raw=e.values[k];
       if(raw==null||raw===''||isNaN(Number(raw)))return;
@@ -2604,7 +2618,7 @@ function buildReminders(){
   const push=(lvl,icon,text,key)=>out.push({lvl,icon,text,key});
   LAB_ORDER.forEach(k=>{if(L[k]==null)return;if(labFlag(k,L[k].v)==='crit'){const d=labDateStr(L[k]);push('crit','🚨',`${LAB_META[k].label} ${L[k].v}${LAB_META[k].unit} 為嚴重異常${d?`（檢驗日 ${d}）`:''}，建議儘速就醫。`,k);}});
   const highs=LAB_ORDER.filter(k=>L[k]!=null&&labFlag(k,L[k].v)==='high');
-  if(highs.length)push('warn','⚠️',`有 ${highs.length} 項檢驗偏高：${highs.slice(0,5).map(k=>LAB_META[k].label+(labDateStr(L[k])?` ${L[k].v}（${labDateStr(L[k])}）`:'')).join('、')}${highs.length>5?'…':''}，建議追蹤。`);
+  if(highs.length)push('warn','⚠️',`有 ${highs.length} 項檢驗異常：${highs.slice(0,5).map(k=>labHiLo(k,L[k].v)+(labDateStr(L[k])?`（${labDateStr(L[k])}）`:'')).join('、')}${highs.length>5?'…':''}，建議追蹤。`);
   const worse=worseningMetrics();
   if(worse.length)push('warn','📈',`惡化趨勢：${worse.map(k=>LAB_META[k].label).join('、')}，需留意。`);
   if(r){if(r.risks.cvd.level==='vhigh')push('warn','❤️','心血管風險評為極高，建議諮詢醫師並積極改善可修正因子。');if(r.risks.dm.level==='vhigh')push('warn','🩸','糖尿病風險評為極高，建議檢查糖化血色素並控糖。');}
@@ -2703,7 +2717,7 @@ function renderCopilot(){
 /* ===== 每日健康任務圈 ＋ 進步回顧（整合現有 habits／history／goals，形成每日回訪循環）===== */
 function taskToday(){ const tk=todayKey(); const d=(state.habits&&state.habits[tk])||{}; const done=HABITS.filter(h=>d[h.id]).length; return {done,total:HABITS.length}; }
 // 連續「至少完成一項任務」的天數
-function dailyTaskStreak(){ let s=0; for(let i=0;i<400;i++){ const k=new Date(Date.now()-i*86400000).toISOString().slice(0,10); const day=state.habits&&state.habits[k]; const any=day&&HABITS.some(h=>day[h.id]); if(any)s++; else if(i===0)continue; else break; } return s; }
+function dailyTaskStreak(){ let s=0; for(let i=0;i<400;i++){ const k=dayKeyAgo(i); const day=state.habits&&state.habits[k]; const any=day&&HABITS.some(h=>day[h.id]); if(any)s++; else if(i===0)continue; else break; } return s; }
 // 最近兩次評估的健康分／生理齡變化
 function scoreProgress(){ const h=(state.history||[]).filter(x=>x.score!=null).slice(-2); if(h.length<2)return null; const a=h[0],b=h[1];
   return {scoreFrom:a.score,scoreTo:b.score,scoreDelta:b.score-a.score, bioDelta:(a.bio!=null&&b.bio!=null)?Math.round((b.bio-a.bio)*10)/10:null}; }
@@ -3128,7 +3142,7 @@ function renderDashEdu(){
 // 每週回顧（沿用既有 habits／走路／趨勢／評估資料）
 function weeklyStats(){
   let daysActive=0, taskDone=0, taskTotal=0;
-  for(let i=0;i<7;i++){ const k=new Date(Date.now()-i*86400000).toISOString().slice(0,10); const day=state.habits&&state.habits[k]; const done=day?HABITS.filter(h=>day[h.id]).length:0; if(done>0)daysActive++; taskDone+=done; taskTotal+=HABITS.length; }
+  for(let i=0;i<7;i++){ const k=dayKeyAgo(i); const day=state.habits&&state.habits[k]; const done=day?HABITS.filter(h=>day[h.id]).length:0; if(done>0)daysActive++; taskDone+=done; taskTotal+=HABITS.length; }
   const walk=(typeof walkStats==='function')?(function(){try{return walkStats();}catch(e){return null;}})():null;
   const worse=(typeof worseningMetrics==='function')?(function(){try{return worseningMetrics();}catch(e){return [];}})():[];
   const sp=(typeof scoreProgress==='function')?scoreProgress():null;
@@ -3658,6 +3672,23 @@ function checkDueNotifications(){
 
 /* ============ 健康警戒系統（彈出提醒＋解決之道，可每日自動） ============ */
 /* 跨資料交叉分析引擎：把檢驗×用藥×影像病理×手術串起來找早期警訊 */
+/* 影像關鍵字比對前先拿掉「明確否定」的子句（No mass、未見結節），避免正常報告被列為需追蹤。
+   寧可多提醒：「無法排除」「無變化」這類不算否定，仍會保留。 */
+function imgFlagText(r){
+  const NEG=/\b(no|without|negative for|absence of|free of)\b|未見|未發現|沒有|(?:^|[^有])無(?!法|變化|改變)/i,
+    KEEP=/\b(no|without)\s+(\w+\s+){0,2}(change|growth|difference)|not\s+(be\s+)?(excluded|ruled)|cannot|無法|未(能)?排除|不能排除|無(明顯|顯著)?(變化|改變)|\bbut\b|however|except|但|除了|可見|另有|疑似|\d\s*(mm|cm|公分|毫米)/i;
+  let negPrev=false;
+  return ((r.findings||'')+'\n'+(r.findingsZh||'')).split(/([.;。；\n]+|[,，])/).filter((c,i,a)=>{
+    if(i%2)return false;                                             // 分隔符號本身
+    if(i>0&&!/[,，]/.test(a[i-1]))negPrev=false;                      // 新句子
+    const f=c.search(IMG_FLAG_RX);
+    if(KEEP.test(c)){ negPrev=false; return true; }
+    if(NEG.test(c)){ negPrev=true; return !(f>=0&&c.search(NEG)<f); }
+    if(negPrev&&/^\s*((or|nor|and)\s+[a-z]+(\s[a-z]+)?|[a-z]+|或[^有]{1,6})\s*$/i.test(c))return false;   // 「No mass, nodule, or effusion」的列舉
+    negPrev=false; return true;
+  }).join('. ');
+}
+function imgFlagged(r){ return imgFlagText(r).match(IMG_FLAG_RX); }
 const IMG_FLAG_RX=/\b(mass|nodule|lesion|tumou?r|cyst|suspicious|carcinoma|malignan|metasta|neoplasm|polyp|effusion|calculus|stone|stenosis|obstruct|aneurysm)\b|腫瘤|腫塊|結節|囊腫|病灶|疑似|惡性|息肉|結石|積水|積液|鈣化|陰影|狹窄|阻塞|動脈瘤|增生/i;
 function crossFindings(){
   const F=[],L=labLatest(),now=Date.now();
@@ -3666,7 +3697,7 @@ function crossFindings(){
   const daysAgo=t=>t?Math.floor((now-t)/864e5):Infinity;
   // 1) 影像／病理紅旗：報告內含需追蹤的字眼
   (state.reports||[]).forEach(r=>{
-    const txt=(r.findings||'')+' '+(r.findingsZh||''); const m=txt.match(IMG_FLAG_RX); if(!m)return;
+    const m=imgFlagged(r); if(!m)return;
     const d=r.date?new Date(r.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'}):'';
     push('warn','🩻','影像／病理發現需追蹤：'+r.name,String(r.findingsZh||r.findings||'').slice(0,90),'關鍵字「'+m[0]+'」・'+d,'建議回診請醫師確認此發現是否需進一步檢查或定期追蹤（本比對僅為關鍵字提示，非診斷）。');
   });
@@ -3755,7 +3786,7 @@ function buildHealthAlerts(){
     else push('warn','⚠️',LAB_META[k].label+' 偏離較多'+(d?'（'+d+'）':''),val+'，超出參考範圍較多。','建議找時間就醫或回診，帶著這筆數據給醫師看。');
   });
   const highs=LAB_ORDER.filter(k=>L[k]!=null&&labFlag(k,L[k].v)==='high');
-  if(highs.length)push('warn','⚠️',highs.length+' 項檢驗過高',highs.slice(0,6).map(k=>LAB_META[k].label+' '+L[k].v+(labDateStr(L[k])?'（'+labDateStr(L[k])+'）':'')).join('、')+(highs.length>6?'…':''),'安排回診追蹤；針對偏高項目調整飲食與運動，必要時與醫師討論用藥。');
+  if(highs.length)push('warn','⚠️',highs.length+' 項檢驗異常',highs.slice(0,6).map(k=>labHiLo(k,L[k].v)+(labDateStr(L[k])?'（'+labDateStr(L[k])+'）':'')).join('、')+(highs.length>6?'…':''),'安排回診追蹤；針對異常項目調整飲食與運動，必要時與醫師討論用藥。');
   const worse=worseningMetrics();
   if(worse.length)push('warn','📈','惡化趨勢 '+worse.length+' 項',worse.map(k=>LAB_META[k].label).join('、')+' 較先前變差。','檢視近 1–3 個月生活型態改變，並固定週期複檢觀察走向。');
   if(r&&r.risks){if(r.risks.cvd&&r.risks.cvd.level==='vhigh')push('warn','❤️','心血管風險極高','綜合評估屬極高風險族群。','積極控制血壓／血脂／血糖並戒菸，與醫師討論預防策略。');
@@ -4265,7 +4296,7 @@ function buildDoctorSheet(){
   if(meds.some(n=>/omeprazole|esomeprazole|lansoprazole|pantoprazole|耐適恩/i.test(n)))Q.push('我長期在吃胃藥，還需要繼續嗎？有沒有替代或可停的時機？');
   if(abn.some(a=>/eGFR|肌酸酐|尿素氮/.test(a)))Q.push('我的腎功能數值，需要進一步檢查或調整用藥嗎？');
   if(fdoc&&fdoc.result==='pos')Q.push('我的糞便潛血是陽性，需要安排大腸鏡進一步檢查嗎？');
-  (state.reports||[]).forEach(r=>{ if(IMG_FLAG_RX.test((r.findings||'')+(r.findingsZh||'')))Q.push('影像／病理報告「'+r.name+'」提到的發現需要追蹤嗎？'); });
+  (state.reports||[]).forEach(r=>{ if(imgFlagged(r))Q.push('影像／病理報告「'+r.name+'」提到的發現需要追蹤嗎？'); });
   if(!Q.length)Q.push('依我目前的檢驗與用藥，有沒有需要特別注意或調整的地方？');
   sec.push({title:'建議可以問醫師的問題',items:[...new Set(Q)]});
   // 純文字版（供複製）
@@ -4663,7 +4694,7 @@ function buildDigestText(){
   if(r)t+=`性別:${p.sex==='male'?'男':'女'} 年齡:${p.age} BMI:${r.bmi?r.bmi.toFixed(1):'NA'} 腰高比:${r.whtr?r.whtr.toFixed(2):'NA'}\n健康分:${r.score} 生理年齡:${r.bio}(實際${r.chrono||p.age}) 預期壽命估:${r.life} 可爭取:${r.potential}年\n風險：心血管 ${LEVEL_TXT[r.risks.cvd.level]}、糖尿病 ${LEVEL_TXT[r.risks.dm.level]}、代謝症候群 ${r.risks.mets.count}/5\n生活：吸菸 ${p.smoke} 運動 ${p.exercise||0}分/週 睡眠 ${p.sleep||'NA'}時 飲食 ${p.diet}/5 壓力 ${p.stress}/5 飲酒 ${p.alcohol||0}份/週\n`;
   else t+='（尚未完成評估）\n';
   const order=LAB_ORDER.filter(k=>L[k]!==undefined);
-  if(order.length){t+='\n【檢驗數據（最新）】\n';order.forEach(k=>{const fl=labFlag(k,L[k].v);const st=labStats(k);const tr=st&&st.n>=2?(st.dir==='worse'?' ↑惡化':st.dir==='better'?' ↓改善':''):'';t+=`${LAB_META[k].label}: ${L[k].v}${LAB_META[k].unit} ${FLAG_TXT[fl]}${tr}\n`;});}
+  if(order.length){t+='\n【檢驗數據（最新）】\n';order.forEach(k=>{const fl=labFlag(k,L[k].v);const st=labStats(k);const tr=st&&st.n>=2?(st.dir==='worse'?'（惡化）':st.dir==='better'?'（改善）':''):'';t+=`${LAB_META[k].label}: ${L[k].v}${LAB_META[k].unit} ${flagTxt(k,L[k].v)}${tr}\n`;});}
   const rmeds=recentMeds(90).slice().sort((a,b)=>new Date(b.date||0)-new Date(a.date||0));
   if(rmeds.length){const nm=[...new Set(rmeds.map(m=>m.name))];t+='\n【近 90 天用藥（'+nm.length+' 種）】\n'+nm.slice(0,20).join('、')+(nm.length>20?' …':'')+'\n';}
   const surs=(state.surgeries||[]).slice().sort((a,b)=>new Date(b.date||0)-new Date(a.date||0));
@@ -4671,7 +4702,7 @@ function buildDigestText(){
   const reps=(state.reports||[]).slice().sort((a,b)=>new Date(b.date||0)-new Date(a.date||0));
   if(reps.length){t+='\n【影像／病理報告（'+reps.length+' 筆，近期）】\n'+reps.slice(0,6).map(r=>(r.date?new Date(r.date).getFullYear()+' ':'')+r.name+'：'+(String(r.findingsZh||r.findings||'').slice(0,60))).join('\n')+'\n';}
   const days=14,hb={};HABITS.forEach(h=>hb[h.id]=0);
-  for(let i=0;i<days;i++){const key=new Date(Date.now()-i*86400000).toISOString().slice(0,10);if(state.habits[key])HABITS.forEach(h=>{if(state.habits[key][h.id])hb[h.id]++;});}
+  for(let i=0;i<days;i++){const key=dayKeyAgo(i);if(state.habits[key])HABITS.forEach(h=>{if(state.habits[key][h.id])hb[h.id]++;});}
   t+='\n【近'+days+'天習慣達成】\n'+HABITS.map(h=>`${h.name}:${hb[h.id]}/${days}`).join('、')+'\n';
   const cf=crossFindings();
   if(cf.length){t+='\n【交叉分析警訊】\n'+cf.map(f=>'・'+f.title+'：'+f.detail+'（'+f.action+'）').join('\n')+'\n';}
@@ -4845,7 +4876,7 @@ function renderWalkTrend(){
   if(typeof chartReady==='function'&&!chartReady())return;
   // 每日彙總（同一天多筆相加）
   const byDay={};
-  walks.forEach(w=>{const d=new Date(w.date).toISOString().slice(0,10); const o=byDay[d]||(byDay[d]={steps:0,min:0}); o.steps+=(+w.steps||0); o.min+=(+w.minutes||0);});
+  walks.forEach(w=>{const d=dayOf(w.date); const o=byDay[d]||(byDay[d]={steps:0,min:0}); o.steps+=(+w.steps||0); o.min+=(+w.minutes||0);});
   const days=Object.keys(byDay).sort().slice(-60);
   const labels=days.map(d=>new Date(d+'T00:00').toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei',month:'numeric',day:'numeric'}));
   const steps=days.map(d=>byDay[d].steps);
@@ -4922,7 +4953,11 @@ const LAB_REF={
 };
 const FLAG_COLOR={ok:'var(--ok)',warn:'var(--warn)',high:'var(--err)',crit:'#b91c1c'};
 const FLAG_ICON={ok:'',warn:'',high:'⚠️',crit:'🚨'};
-const FLAG_TXT={ok:'正常',warn:'注意',high:'過高',crit:'嚴重異常'};
+// 依實際方向描述：HDL、eGFR、血紅素等「過低」不可寫成「過高」
+function labIsLow(metric,v){ const r=LAB_REF[metric], n=parseFloat(v); return !!(r&&r.wl!=null&&n<r.wl); }
+function flagTxt(metric,v){ const fl=labFlag(metric,v); if(fl==='ok')return '正常'; const lo=labIsLow(metric,v);
+  return fl==='warn'?(lo?'略低':'略高'):fl==='high'?(lo?'過低':'過高'):(lo?'嚴重過低':'嚴重過高'); }
+function labHiLo(k,v){ return LAB_META[k].label+' '+v+(labIsLow(k,v)?'↓':'↑'); }
 const SRC_LABEL={image:'📷 圖片',pdf:'📄 PDF',nhi:'健保存摺',wearable:'穿戴',app:'App',manual:'手動',text:'📝 文字'};
 function labFlag(metric,v){
   const n=parseFloat(v); if(isNaN(n))return 'ok';
@@ -5202,6 +5237,12 @@ function careGapCardHtml(){
   }
   return collapCard('🩺 照護缺口提醒',gaps.length+screens.length,'該做未做',h);
 }
+// 超量時淘汰「檢驗日期最舊的穿戴／App 紀錄」，健保與手動輸入的檢驗一律保留
+function capLabs(){
+  const MAX=3000, over=(state.labs||[]).length-MAX; if(over<=0)return;
+  const drop=new Set(state.labs.filter(e=>e.source==='wearable'||e.source==='app').sort((a,b)=>new Date(a.date)-new Date(b.date)).slice(0,over));
+  state.labs=state.labs.filter(e=>!drop.has(e));
+}
 function recordLabEntry(fields,source){
   const values={};
   Object.keys(LAB_META).forEach(k=>{const n=toNum(fields[k]); if(n!==null) values[k]=n;});
@@ -5209,7 +5250,7 @@ function recordLabEntry(fields,source){
   state.labs=state.labs||[];
   state.labs.push({id:'lab_'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),
     date:new Date().toISOString(), source:source||'app', values});
-  if(state.labs.length>1000)state.labs.shift();
+  capLabs();
   onLabsChanged();   // 新檢驗值 → 全系統連動更新（評估／風險／走向／依從性／照護缺口／警示／畫面）
   return true;
 }
@@ -5241,7 +5282,7 @@ function renderLabs(){
   if(critList.length){
     alertEl.innerHTML=`<div class="lab-alert crit">🚨 <span>偵測到 <b>${critList.length}</b> 項數值<b>嚴重異常</b>：${critList.map(k=>LAB_META[k].label+' '+latest[k].v).join('、')}。與標準值差距大，建議儘速諮詢醫師／就醫。</span></div>`;
   }else if(highList.length){
-    alertEl.innerHTML=`<div class="lab-alert warnlv">⚠️ <span>有 <b>${highList.length}</b> 項數值偏高：${highList.map(k=>LAB_META[k].label).join('、')}。請留意並考慮就醫追蹤。</span></div>`;
+    alertEl.innerHTML=`<div class="lab-alert warnlv">⚠️ <span>有 <b>${highList.length}</b> 項數值異常：${highList.map(k=>labHiLo(k,latest[k].v)).join('、')}。請留意並考慮就醫追蹤。</span></div>`;
   }else{ alertEl.innerHTML=''; }
   // 聲音提醒（僅嚴重異常，且該組合首次出現時；需開啟）
   const st2=document.getElementById('labSoundToggle'); if(st2)st2.checked=labSoundOn();
@@ -5259,7 +5300,7 @@ function renderLabs(){
     `<span style="color:var(--ok);font-weight:700;">▼ 改善 ${improved}</span>　`+
     `<span style="color:var(--err);font-weight:700;">▲ 惡化 ${worsened}</span>　`+
     `<span style="color:#b91c1c;font-weight:700;">🚨 嚴重 ${critList.length}</span>　`+
-    `<span style="color:var(--warn);font-weight:700;">⚠️ 偏高 ${highList.length}</span>`;
+    `<span style="color:var(--warn);font-weight:700;">⚠️ 異常 ${highList.length}</span>`;
   // 檢視模式切換
   const vseg=document.getElementById('labViewSeg');vseg.innerHTML='';
   [['overall','📊 總體分析'],['single','📋 單筆檢視']].forEach(([v,lbl])=>{
@@ -5294,12 +5335,12 @@ function renderLabs(){
   }else{wrap.style.display='none';}
   document.getElementById('labHistTable').innerHTML=
     '<tr><th>日期</th><th>'+LAB_META[curLab].label+'（'+LAB_META[curLab].unit+'）</th><th>狀態</th></tr>'+
-    [...series].reverse().map(s=>{const fl=labFlag(curLab,s.value);return `<tr><td>${new Date(s.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'})}</td><td class="num" style="color:${FLAG_COLOR[fl]};">${s.value}</td><td style="color:${FLAG_COLOR[fl]};font-size:.72rem;">${FLAG_ICON[fl]?FLAG_ICON[fl]+' ':''}${FLAG_TXT[fl]}</td></tr>`;}).join('');
+    [...series].reverse().map(s=>{const fl=labFlag(curLab,s.value);return `<tr><td>${new Date(s.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'})}</td><td class="num" style="color:${FLAG_COLOR[fl]};">${s.value}</td><td style="color:${FLAG_COLOR[fl]};font-size:.72rem;">${FLAG_ICON[fl]?FLAG_ICON[fl]+' ':''}${flagTxt(curLab,s.value)}</td></tr>`;}).join('');
   // 全部紀錄
   let head='<tr><th>日期</th><th>來源</th>'+present.map(k=>'<th>'+LAB_META[k].label+'</th>').join('')+'<th>操作</th></tr>';
   // 健保紀錄若日期落在近 30 天內，可能誤取到下載/建檔日而非採檢日 → 標「待確認」供人工核對
   const nowMs=Date.now(), SUSPECT_MS=30*864e5; let suspectN=0;
-  const body=[...valLabs].reverse().map(e=>{
+  const body=[...valLabs].sort((a,b)=>new Date(b.date)-new Date(a.date)).map(e=>{
     const suspect=(e.source==='nhi'&&(nowMs-new Date(e.date).getTime())<SUSPECT_MS); if(suspect)suspectN++;
     const dcell='<td style="white-space:nowrap;">'+new Date(e.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'})+
       (suspect?' <span title="此日期接近匯入/下載日，可能非真正採檢日，請點右方 ✏️ 核對修正" style="color:var(--warn);cursor:help;">⚠️</span>':'')+'</td>';
@@ -5331,7 +5372,7 @@ function renderLabFlat(){
       return '<tr><td style="white-space:nowrap;">'+new Date(r.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'})+'</td>'+
         '<td>'+esc(r.name)+'</td>'+
         '<td class="num" style="color:'+col+';font-weight:700;">'+esc(String(r.val))+(r.unit?' <span class="hint">'+esc(r.unit)+'</span>':'')+'</td>'+
-        '<td style="color:'+col+';font-size:.72rem;white-space:nowrap;">'+(r.std?((ic?ic+' ':'')+FLAG_TXT[fl]):'—')+'</td></tr>';
+        '<td style="color:'+col+';font-size:.72rem;white-space:nowrap;">'+(r.std?((ic?ic+' ':'')+flagTxt(r.key,r.val)):'—')+'</td></tr>';
     }).join('');
   card.style.display='block';
 }
@@ -5378,7 +5419,7 @@ function renderLabSingle(labs){
   const keys=LAB_ORDER.filter(k=>rec.values&&rec.values[k]!=null);
   const recDate=new Date(rec.date).toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'});
   t.innerHTML='<tr><th>檢驗日期</th><th>項目</th><th>數值</th><th>狀態</th></tr>'+
-    keys.map(k=>{const v=rec.values[k],fl=labFlag(k,v);return `<tr><td style="white-space:nowrap;color:var(--g600);font-size:.8rem;">${recDate}</td><td>${LAB_META[k].label}</td><td class="num" style="color:${FLAG_COLOR[fl]};font-weight:700;">${v} <span class="hint">${LAB_META[k].unit}</span></td><td style="color:${FLAG_COLOR[fl]};font-size:.72rem;">${FLAG_ICON[fl]?FLAG_ICON[fl]+' ':''}${FLAG_TXT[fl]}</td></tr>`;}).join('')+
+    keys.map(k=>{const v=rec.values[k],fl=labFlag(k,v);return `<tr><td style="white-space:nowrap;color:var(--g600);font-size:.8rem;">${recDate}</td><td>${LAB_META[k].label}</td><td class="num" style="color:${FLAG_COLOR[fl]};font-weight:700;">${v} <span class="hint">${LAB_META[k].unit}</span></td><td style="color:${FLAG_COLOR[fl]};font-size:.72rem;">${FLAG_ICON[fl]?FLAG_ICON[fl]+' ':''}${flagTxt(k,v)}</td></tr>`;}).join('')+
     `<tr><td colspan="4" class="hint" style="padding-top:8px;">來源：${SRC_LABEL[rec.source]||rec.source||'—'}　·　檢驗日期：${recDate}</td></tr>`;
 }
 function labPickRecord(id){ labSingleId=id; renderLabSingle(state.labs||[]); }
@@ -5529,7 +5570,7 @@ function labEditCurrent(){ if(labSingleId)openLabEditor(labSingleId); else toast
 function labDeleteCurrent(){ if(labSingleId)labDelete(labSingleId); else toast('請先選擇一筆'); }
 function openLabEditor(id){
   const editing=id?((state.labs||[]).find(e=>e.id===id)):null;
-  const dateVal=editing?new Date(editing.date).toISOString().slice(0,10):todayKey();
+  const dateVal=editing?dayOf(editing.date):todayKey();
   const vals=editing?(editing.values||{}):{};
   const inputs=LAB_ORDER.map(k=>{const m=LAB_META[k];
     return `<div class="fg" style="margin:0;"><label class="fl">${m.label} <span class="hint">${m.unit}</span></label>`+
@@ -5551,7 +5592,7 @@ function openLabEditor(id){
 function closeLabEditor(){const m=document.getElementById('labModal');if(m){m.style.display='none';m.innerHTML='';}}
 function saveLabEditor(id){
   const ds=document.getElementById('labIn_date').value;
-  const date=ds?new Date(ds+'T00:00:00').toISOString():new Date().toISOString();
+  const date=ds?new Date(ds+'T12:00:00').toISOString():new Date().toISOString();
   const values={};
   LAB_ORDER.forEach(k=>{const el=document.getElementById('labIn_'+k);const n=toNum(el&&el.value);if(n!==null)values[k]=n;});
   if(!Object.keys(values).length){toast('請至少填入一個數值');return;}
@@ -5561,7 +5602,7 @@ function saveLabEditor(id){
     if(e){e.date=date;e.values=values;e.edited=true;}
   }else{
     state.labs.push({id:'lab_'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),date,source:'manual',values});
-    if(state.labs.length>1000)state.labs.shift();
+    capLabs();
   }
   onLabsChanged();closeLabEditor();renderLabs();
   toast((id?'✅ 已更新該筆':'✅ 已新增一筆')+'，已連動更新分析');
@@ -5945,7 +5986,7 @@ function medName(cc){
 function ingestMeds(meds,source){
   if(!meds||!meds.length)return 0;
   state.meds=state.meds||[];
-  const sig=m=>((m.date||'').slice(0,10)+'|'+(m.name||'')+'|'+(m.dose||''));
+  const sig=m=>(dayOf(m.date)+'|'+(m.name||'')+'|'+(m.dose||''));
   const seen=new Set(state.meds.map(sig));
   let added=0;
   meds.forEach(m=>{
@@ -5968,9 +6009,9 @@ function recentMeds(days){
 }
 /* 依藥名關鍵字粗分治療類別（衛教用途，非藥理判定）*/
 const MED_CLASS_RX={
-  statin:/statin|atorvastatin|rosuvastatin|simvastatin|pravastatin|lovastatin|立普妥|冠脂妥|素果|美百樂鎮|脂?降|降血脂|膽固醇/i,
+  statin:/(atorva|rosuva|simva|prava|lova|fluva|pitava)statin|立普妥|冠脂妥|素果|美百樂鎮|脂降|降脂|降血脂|膽固醇/i,
   bp:/amlodipine|nifedipine|felodipine|losartan|valsartan|irbesartan|candesartan|telmisartan|lisinopril|ramipril|enalapril|bisoprolol|atenolol|metoprolol|carvedilol|hydrochlorothiazide|脈優|得安穩|可悅您|汰復妥|降血壓|血壓/i,
-  dm:/metformin|glipizide|gliclazide|glimepiride|sitagliptin|linagliptin|empagliflozin|dapagliflozin|insulin|庫魯化|泌樂寬|糖?適?降|降血糖|胰島素|糖尿/i,
+  dm:/metformin|glipizide|gliclazide|glimepiride|sitagliptin|linagliptin|empagliflozin|dapagliflozin|insulin|庫魯化|泌樂寬|糖適?降|降血?糖|胰島素|糖尿/i,
   antithrombotic:/aspirin|acetylsalicylic|clopidogrel|ticagrelor|warfarin|rivaroxaban|apixaban|dabigatran|阿斯匹靈|伯基|保栓通|可邁丁|抗凝|抗血小板/i,
   uricLowering:/allopurinol|febuxostat|benzbromarone|安樂普利諾|福避痛|降尿酸/i
 };
@@ -6172,7 +6213,7 @@ function medDrill(name){medView='list';medSearch=name;const el=document.getEleme
 function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
 function openMedEditor(id){
   const editing=id?((state.meds||[]).find(m=>m.id===id)):null;
-  const dateVal=editing&&editing.date?new Date(editing.date).toISOString().slice(0,10):todayKey();
+  const dateVal=editing&&editing.date?dayOf(editing.date):todayKey();
   let m=document.getElementById('medModal');
   if(!m){m=document.createElement('div');m.id='medModal';m.className='modal-overlay';document.body.appendChild(m);}
   const e=editing||{};
@@ -6195,7 +6236,7 @@ function saveMedEditor(id){
   const name=(document.getElementById('medIn_name').value||'').trim();
   if(!name){toast('請填入藥品名稱');return;}
   const ds=document.getElementById('medIn_date').value;
-  const date=ds?new Date(ds+'T00:00:00').toISOString():null;
+  const date=ds?new Date(ds+'T12:00:00').toISOString():null;
   const dose=(document.getElementById('medIn_dose').value||'').trim();
   const route=(document.getElementById('medIn_route').value||'').trim();
   const daysV=document.getElementById('medIn_days').value;
@@ -6233,7 +6274,7 @@ function clearMeds(){
 function ingestSurgeries(surs,source){
   if(!surs||!surs.length)return 0;
   state.surgeries=state.surgeries||[];
-  const sig=s=>((s.date||'').slice(0,10)+'|'+(s.name||''));
+  const sig=s=>(dayOf(s.date)+'|'+(s.name||''));
   const seen=new Set(state.surgeries.map(sig));
   let added=0;
   surs.forEach(s=>{
@@ -6274,7 +6315,7 @@ function parseBankDiagnoses(bd){
 function ingestDiagnoses(list,source){
   if(!list||!list.length)return 0;
   state.dx=state.dx||[];
-  const sig=d=>((d.date||'').slice(0,10)+'|'+(d.code||'')+'|'+(d.name||''));
+  const sig=d=>(dayOf(d.date)+'|'+(d.code||'')+'|'+(d.name||''));
   const seen=new Set(state.dx.map(sig));
   let added=0;
   list.forEach(d=>{ const k=sig(d); if(seen.has(k))return; seen.add(k);
@@ -6308,7 +6349,7 @@ function parseBankScreenings(bd){
 function ingestScreenings(list,source){
   if(!list||!list.length)return 0;
   state.screen=state.screen||[];
-  const sig=s=>((s.date||'').slice(0,10)+'|'+(s.test||'')+'|'+(s.result||''));
+  const sig=s=>(dayOf(s.date)+'|'+(s.test||'')+'|'+(s.result||''));
   const seen=new Set(state.screen.map(sig));
   let added=0;
   list.forEach(s=>{ const k=sig(s); if(seen.has(k))return; seen.add(k);
@@ -6364,7 +6405,7 @@ function renderSurgeries(){
 function openSurEditor(id){
   const editing=id?((state.surgeries||[]).find(s=>s.id===id)):null;
   const e=editing||{};
-  const dateVal=e.date?new Date(e.date).toISOString().slice(0,10):todayKey();
+  const dateVal=e.date?dayOf(e.date):todayKey();
   let m=document.getElementById('surModal');
   if(!m){m=document.createElement('div');m.id='surModal';m.className='modal-overlay';document.body.appendChild(m);}
   m.innerHTML=`<div class="modal-box">
@@ -6384,7 +6425,7 @@ function saveSurEditor(id){
   const name=(document.getElementById('surIn_name').value||'').trim();
   if(!name){toast('請填入手術／處置名稱');return;}
   const ds=document.getElementById('surIn_date').value;
-  const date=ds?new Date(ds+'T00:00:00').toISOString():null;
+  const date=ds?new Date(ds+'T12:00:00').toISOString():null;
   const dx=(document.getElementById('surIn_dx').value||'').trim();
   const hospital=(document.getElementById('surIn_hosp').value||'').trim();
   state.surgeries=state.surgeries||[];
@@ -6425,7 +6466,7 @@ function renderDx(){
 }
 function openDxEditor(id){
   const editing=id?((state.dx||[]).find(d=>d.id===id)):null; const e=editing||{};
-  const dateVal=e.date?new Date(e.date).toISOString().slice(0,10):todayKey();
+  const dateVal=e.date?dayOf(e.date):todayKey();
   let m=document.getElementById('dxModal');
   if(!m){m=document.createElement('div');m.id='dxModal';m.className='modal-overlay';document.body.appendChild(m);}
   m.innerHTML=`<div class="modal-box">
@@ -6445,7 +6486,7 @@ function saveDxEditor(id){
   const name=(document.getElementById('dxIn_name').value||'').trim();
   if(!name){toast('請填入診斷名稱');return;}
   const ds=document.getElementById('dxIn_date').value;
-  const date=ds?new Date(ds+'T00:00:00').toISOString():null;
+  const date=ds?new Date(ds+'T12:00:00').toISOString():null;
   const code=(document.getElementById('dxIn_code').value||'').trim().toUpperCase();
   const hospital=(document.getElementById('dxIn_hosp').value||'').trim();
   state.dx=state.dx||[];
@@ -6468,7 +6509,7 @@ function clearDx(){
 }
 function openScrEditor(id){
   const editing=id?((state.screen||[]).find(s=>s.id===id)):null; const e=editing||{};
-  const dateVal=e.date?new Date(e.date).toISOString().slice(0,10):todayKey();
+  const dateVal=e.date?dayOf(e.date):todayKey();
   const res=e.result||'neg';
   let m=document.getElementById('scrModal');
   if(!m){m=document.createElement('div');m.id='scrModal';m.className='modal-overlay';document.body.appendChild(m);}
@@ -6491,7 +6532,7 @@ function closeScrEditor(){const m=document.getElementById('scrModal');if(m){m.st
 function saveScrEditor(id){
   const label=(document.getElementById('scrIn_label').value||'').trim()||'糞便潛血';
   const ds=document.getElementById('scrIn_date').value;
-  const date=ds?new Date(ds+'T00:00:00').toISOString():null;
+  const date=ds?new Date(ds+'T12:00:00').toISOString():null;
   const result=document.getElementById('scrIn_result').value||'unknown';
   const hospital=(document.getElementById('scrIn_hosp').value||'').trim();
   const test=/糞便|潛血|fobt/i.test(label)?'fobt':label;
@@ -6575,7 +6616,7 @@ function exportAllCsvZip(){
 function ingestReports(reps,source){
   if(!reps||!reps.length)return 0;
   state.reports=state.reports||[];
-  const sig=r=>((r.date||'').slice(0,10)+'|'+(r.name||'')+'|'+((r.findings||'').slice(0,40)));
+  const sig=r=>(dayOf(r.date)+'|'+(r.name||'')+'|'+((r.findings||'').slice(0,40)));
   const seen=new Set(state.reports.map(sig));
   let added=0;
   reps.forEach(r=>{
@@ -6744,7 +6785,7 @@ function translateAllReportsLocal(){
 function openRptEditor(id){
   const editing=id?((state.reports||[]).find(r=>r.id===id)):null;
   const e=editing||{};
-  const dateVal=e.date?new Date(e.date).toISOString().slice(0,10):todayKey();
+  const dateVal=e.date?dayOf(e.date):todayKey();
   let m=document.getElementById('rptModal');
   if(!m){m=document.createElement('div');m.id='rptModal';m.className='modal-overlay';document.body.appendChild(m);}
   m.innerHTML=`<div class="modal-box">
@@ -6765,7 +6806,7 @@ function saveRptEditor(id){
   const name=(document.getElementById('rptIn_name').value||'').trim();
   if(!name){toast('請填入檢查名稱');return;}
   const ds=document.getElementById('rptIn_date').value;
-  const date=ds?new Date(ds+'T00:00:00').toISOString():null;
+  const date=ds?new Date(ds+'T12:00:00').toISOString():null;
   const findings=(document.getElementById('rptIn_find').value||'').trim();
   const findingsZh=(document.getElementById('rptIn_zh').value||'').trim();
   const hospital=(document.getElementById('rptIn_hosp').value||'').trim();
@@ -6798,7 +6839,10 @@ function clearReports(){
 }
 
 /* ============ 每日習慣 ============ */
-function todayKey(){return new Date().toISOString().slice(0,10);}
+function todayKey(){return localDayKey();}
+// 紀錄日期 → 使用者當地的 YYYY-MM-DD。不可直接切 ISO 字串：台灣凌晨 0–8 點的 UTC 仍是前一天。
+function dayOf(v){ if(!v)return ''; const s=String(v); if(/^\d{4}-\d{2}-\d{2}$/.test(s))return s; const d=new Date(v); return isNaN(d)?s.slice(0,10):localDayKey(d); }
+function dayKeyAgo(i){ const d=new Date(); d.setDate(d.getDate()-i); return localDayKey(d); }
 function renderHabits(){
   document.getElementById('habitDate').textContent='· '+new Date().toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei'});
   const tk=todayKey();
@@ -6825,7 +6869,7 @@ function renderHabits(){
 function calcStreak(id){
   let s=0;const d=new Date();
   for(let i=0;i<60;i++){
-    const k=new Date(d.getTime()-i*86400000).toISOString().slice(0,10);
+    const k=dayKeyAgo(i);
     if(state.habits[k]&&state.habits[k][id])s++; else if(i>0)break; else if(i===0)continue;
   }
   return s;
@@ -6834,7 +6878,7 @@ function drawHabitChart(){
   if(!chartReady())return;
   const labels=[],data=[];
   for(let i=13;i>=0;i--){
-    const d=new Date(Date.now()-i*86400000);const k=d.toISOString().slice(0,10);
+    const d=new Date();d.setDate(d.getDate()-i);const k=localDayKey(d);
     labels.push(d.toLocaleDateString('zh-TW',{calendar:'gregory',timeZone:'Asia/Taipei',month:'numeric',day:'numeric'}));
     const day=state.habits[k]||{};
     const done=HABITS.filter(h=>day[h.id]).length;
@@ -7261,7 +7305,13 @@ function importData(e){
     }
     const data=(parsed&&parsed.schemaVersion&&parsed.data)?parsed.data:parsed; // 相容含中繼／純 state 格式
     if(!data||typeof data!=='object'){ toast('匯入失敗：格式錯誤'); e.target.value=''; return; }
-    state=Object.assign(defaults(),data);save();toast('✅ 匯入成功');init();
+    const KEYS=['profile','labs','meds','history','surgeries','reports','dx','habits','reminders'];
+    if(Array.isArray(data)||!KEYS.some(k=>k in data)){ toast('這不是 LifeSpan 備份檔，沒有更動你的資料',4000); return; }
+    const cnt=s=>['labs','meds','surgeries','reports','dx','history'].reduce((n,k)=>n+(Array.isArray(s[k])?s[k].length:0),0);
+    const cur=cnt(state);
+    if(cur&&!confirm('還原會用備份檔（'+cnt(data)+' 筆紀錄）取代目前的資料（'+cur+' 筆紀錄），無法復原。要繼續嗎？'))return;
+    state=migrateState(Object.assign(defaults(),data)); _condCache=null;
+    if(save()!==false)toast('✅ 匯入成功'); location.reload();
   }catch(err){toast('匯入失敗：格式錯誤');}
   finally{ e.target.value=''; }};
   rd.readAsText(f);
@@ -7542,12 +7592,12 @@ function condRules(c){
   });
   // 17 糞便潛血陽性
   rule(()=>{ const f=latestScreen('fobt'); if(!f||f.result!=='pos')return null;
-    return {id:'fobt',name:'糞便潛血陽性（需大腸鏡確認）',icon:'🔎',status:'likely',ev:[E('scr','糞便潛血陽性（'+String(f.date).slice(0,10)+'）',.8)],miss:[M('大腸鏡檢查','', '陽性者應接受大腸鏡檢查')],spec:'腸胃科',
+    return {id:'fobt',name:'糞便潛血陽性（需大腸鏡確認）',icon:'🔎',status:'likely',ev:[E('scr','糞便潛血陽性（'+dayOf(f.date)+'）',.8)],miss:[M('大腸鏡檢查','', '陽性者應接受大腸鏡檢查')],spec:'腸胃科',
       next:'糞便潛血陽性不一定是癌症（痔瘡、息肉也會），但需大腸鏡釐清；國健署對陽性者提供大腸鏡檢查，請儘速預約。'};
   });
   // 18 影像追蹤
-  rule(()=>{ const imgs=(state.reports||[]).filter(r=>IMG_FLAG_RX.test((r.findings||'')+' '+(r.findingsZh||''))); if(!imgs.length)return null;
-    const ev=imgs.slice(0,4).map(r=>E('img',(r.name||'影像報告')+(r.date?'（'+String(r.date).slice(0,10)+'）':'')+'：'+(String(r.findingsZh||r.findings||'').slice(0,50)),.3));
+  rule(()=>{ const imgs=(state.reports||[]).filter(r=>imgFlagged(r)); if(!imgs.length)return null;
+    const ev=imgs.slice(0,4).map(r=>E('img',(r.name||'影像報告')+(r.date?'（'+dayOf(r.date)+'）':'')+'：'+(String(r.findingsZh||r.findings||'').slice(0,50)),.3));
     return {id:'imaging',name:'影像／病理報告有需追蹤的發現（'+imgs.length+' 份）',icon:'🩻',status:'possible',ev,miss:[],spec:'原開單科別',next:'帶報告回診，請醫師確認是否需追蹤或進一步檢查（本比對僅是關鍵字提示）。'};
   });
   return R;
@@ -7565,9 +7615,11 @@ function computeConditions(force){
 function activeRedFlags(){ return RED_FLAGS.filter(r=>symActive(r.k)); }
 
 /* ---- 自主代理：輸入簽章 → 巡檢 → 與上次比對 → 警告／排程 ---- */
+// 檢驗內容雜湊：只看筆數與最後一筆 id 會漏掉「編輯／修正數值或日期」
+function labsHash(){ let h=5381; (state.labs||[]).forEach(e=>{ const s=(e.id||'')+(e.date||'')+JSON.stringify(e.values||{}); for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))|0; }); return h; }
 function agentSig(){
   const p=state.profile||{}, n=a=>Array.isArray(a)?a.length:0, last=a=>Array.isArray(a)&&a.length?(a[a.length-1].id||a[a.length-1].date||''):'';
-  return [n(state.labs),last(state.labs),n(state.meds),last(state.meds),n(state.dx),n(state.screen),n(state.reports),n(state.surgeries),
+  return [labsHash(),dayOf(new Date()),n(state.labs),last(state.labs),n(state.meds),last(state.meds),n(state.dx),n(state.screen),n(state.reports),n(state.surgeries),
     (state.symptoms||[]).map(s=>s.k+s.ts).join(','),state.phq2&&state.phq2.ts,p.age,p.sex,p.weight,p.height,p.waist,p.smoke,p.alcohol,p.sleep,p.stress,p.fhDiabetes,
     state.walks?state.walks.length:0].join('|');
 }
@@ -8772,7 +8824,7 @@ function buildFootContext(){
   if(p.age)L.push('年齡 '+p.age+' 歲'); if(p.sex)L.push(p.sex==='male'?'男性':'女性');
   // 相關手術／診斷（神經、腓、垂足、足）
   const surs=(state.surgeries||[]).filter(s=>/神經|腓|垂足|足下垂|foot\s*drop|肌腱|轉位|減壓|修補|移植/i.test((s.name||'')+(s.dx||'')));
-  if(surs.length)L.push('相關手術／處置：'+surs.slice(0,6).map(s=>((s.date||'').slice(0,10)+' '+(s.name||'')+(s.dx?'（'+s.dx+'）':'')).trim()).join('；'));
+  if(surs.length)L.push('相關手術／處置：'+surs.slice(0,6).map(s=>(dayOf(s.date)+' '+(s.name||'')+(s.dx?'（'+s.dx+'）':'')).trim()).join('；'));
   // 相關檢驗（血糖控制、B12、維生素D、發炎）
   const latest={}; (state.labs||[]).forEach(e=>{const t=+new Date(e.date);Object.keys(e.values||{}).forEach(k=>{if(!latest[k]||t>=latest[k].t)latest[k]={v:e.values[k],t,date:e.date};});});
   const pick=['hba1c','glucose','b12','vitd','folate','crp','esr'].filter(k=>latest[k]);
@@ -8917,12 +8969,12 @@ function onRehabMessage(e){
   try{ingestRehabEntry(d);}catch(_){}
 }
 function walkStats(){
-  const walks=state.walks||[]; const dayKey=d=>new Date(d).toISOString().slice(0,10);
-  const today=new Date().toISOString().slice(0,10); const wa=Date.now()-7*864e5;
+  const walks=state.walks||[]; const dayKey=dayOf;
+  const today=todayKey(); const wa=Date.now()-7*864e5;
   const sum=(a,f)=>a.reduce((s,x)=>s+(+f(x)||0),0);
   const tw=walks.filter(w=>dayKey(w.date)===today), week=walks.filter(w=>new Date(w.date).getTime()>=wa);
   const days=new Set(walks.map(w=>dayKey(w.date))); let streak=0;
-  for(let i=0;i<3650;i++){const dd=new Date(Date.now()-i*864e5).toISOString().slice(0,10); if(days.has(dd))streak++; else if(i===0)continue; else break;}
+  for(let i=0;i<3650;i++){const dd=dayKeyAgo(i); if(days.has(dd))streak++; else if(i===0)continue; else break;}
   return {today:{km:sum(tw,w=>w.km),steps:sum(tw,w=>w.steps),minutes:sum(tw,w=>w.minutes),sessions:tw.length},
           week:{km:sum(week,w=>w.km),steps:sum(week,w=>w.steps),minutes:sum(week,w=>w.minutes),sessions:week.length},
           streak,total:walks.length};
@@ -9194,7 +9246,7 @@ function parseNHI(txt){
 function ingestLabRecords(records,source){
   if(!records||!records.length)return 0;
   state.labs=state.labs||[];
-  const sig=e=>((e.date||'').slice(0,10)+'|'+JSON.stringify(e.values||{})+'|'+JSON.stringify((e.extra||[]).map(x=>x.name+':'+x.val)));
+  const sig=e=>(dayOf(e.date)+'|'+JSON.stringify(e.values||{})+'|'+JSON.stringify((e.extra||[]).map(x=>x.name+':'+x.val)));
   const seen=new Set(state.labs.map(sig));
   let added=0;
   records.forEach(r=>{
@@ -9202,14 +9254,14 @@ function ingestLabRecords(records,source){
     const extra=Array.isArray(r.extra)?r.extra.filter(x=>x&&x.name&&x.val!=null).map(x=>({name:String(x.name).trim().slice(0,24),val:x.val})):[];
     if(labFixHb(values,source))toast('已把「Hb」判為糖化血色素 HbA1c（無完整血球數據、數值 <10%）');
     if(!Object.keys(values).length)return;   // 沒有標準檢驗值就不建檔；未歸類不單獨成筆，避免出現「0 項」紀錄
-    const s=(r.date||'').slice(0,10)+'|'+JSON.stringify(values)+'|'+JSON.stringify(extra.map(x=>x.name+':'+x.val));
+    const s=dayOf(r.date)+'|'+JSON.stringify(values)+'|'+JSON.stringify(extra.map(x=>x.name+':'+x.val));
     if(seen.has(s))return; seen.add(s);
     const rec={id:'lab_'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),date:r.date||new Date().toISOString(),source:source||'nhi',values};
     if(extra.length)rec.extra=extra;
     state.labs.push(rec);
     added++;
   });
-  if(added){if(state.labs.length>2000)state.labs=state.labs.slice(-2000);onLabsChanged();}
+  if(added){capLabs();onLabsChanged();}
   return added;
 }
 /* ============ iPhone 捷徑主動同步（Apple 健康 → 帶日期檢驗紀錄） ============ */
