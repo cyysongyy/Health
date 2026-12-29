@@ -110,6 +110,7 @@ README.md             ← 本說明文件
 
 | 區塊 | 內容 |
 |---|---|
+| 🦶 垂足復健 5 步驟 | 在 App 內開啟[復健暖身訓練](https://cyysongyy.github.io/5-steps-rehab-for-footdrop/)；關閉後自動帶入完成的訓練與疼痛分數（唯讀 `rehabLog_v1`，備註不帶入），用於本週回顧與就醫準備單。iPhone 主畫面 App 讀不到 Safari 的紀錄，舊紀錄可用「傳到 LifeSpan」複製貼上或 CSV 帶入 |
 | 📷 垂足外觀 AI 評估 | 拍 1～4 張照片，AI 從外觀綜合病史給觀察與建議（輔助參考，非診斷；需 AI 金鑰） |
 | 🏋️ 復健訓練系統 Rehab R5 | 內嵌 [Rehab R5-AI-PRO](https://cyysongyy.github.io/rehab/) 復健系統：訓練計時、每日回報（疼痛／血壓）與統計圖表 |
 

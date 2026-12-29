@@ -5,7 +5,7 @@
    - 跨網域 CDN（Chart.js/Firebase/pdf.js/字型…）：快取優先，未命中則抓取並存入（含 opaque 回應）
    換版：改 CACHE 版本號即會在 activate 時清掉舊快取。 */
 const PREFIX = 'lifespan-cache-';
-const CACHE = PREFIX + '2026.12.29-loop4';   // 與 index.html 的 APP_VERSION 一致
+const CACHE = PREFIX + '2026.12.29-rehab';   // 與 index.html 的 APP_VERSION 一致
 const NAV_WAIT = 4000;                       // 網路太慢時，最多等幾毫秒就先開已快取的版本
 
 /* App shell（同源，必存）*/

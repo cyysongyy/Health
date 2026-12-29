@@ -1468,6 +1468,10 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
 
 <!-- ========== FOOT TRAINING ========== -->
 <div class="sec" id="sec-foot">
+  <div class="card" id="fdCard">
+    <div class="ct">🦶 垂足復健 5 步驟</div>
+    <div id="fdSummary"></div>
+  </div>
   <div class="card" id="rehabCard" style="padding:0;overflow:hidden;">
     <div style="padding:14px 14px 8px;">
       <div class="ct" style="margin-bottom:4px;">🏋️ 復健訓練系統 <span class="hint">Rehab R5</span></div>
@@ -1768,7 +1772,7 @@ function load(){
 }
 function migrateState(s){
   // 壞掉的單筆紀錄（null、非物件）會讓整個首頁停住，載入時先濾掉
-  ['labs','meds','history','surgeries','reports','dx','screen','reminders','symptoms','walks','checkins','qa','customHabits','footAssess'].forEach(k=>{ if(Array.isArray(s[k]))s[k]=s[k].filter(x=>x&&typeof x==='object'); else if(s[k]!=null)s[k]=[]; });
+  ['labs','meds','history','surgeries','reports','dx','screen','reminders','symptoms','walks','checkins','rehabDays','qa','customHabits','footAssess'].forEach(k=>{ if(Array.isArray(s[k]))s[k]=s[k].filter(x=>x&&typeof x==='object'); else if(s[k]!=null)s[k]=[]; });
   (s.labs||[]).forEach(x=>{ if(!x.values||typeof x.values!=='object')x.values={}; });
   // id 會放進按鈕的 onclick，匯入檔的 id 只保留安全字元
   Object.keys(s).forEach(k=>{ if(Array.isArray(s[k]))s[k].forEach(x=>{ if(x&&typeof x.id==='string'&&/[<>"'`&\\\s]/.test(x.id))x.id=x.id.replace(/[<>"'`&\\\s]/g,'_'); }); });
@@ -1950,7 +1954,7 @@ function go(sec){
   if(sec==='risk')renderRisk();
   if(sec==='medscore')renderMedScore();
   if(sec==='advice')renderAdvice();
-  if(sec==='foot'){renderFootAssess();loadRehabFrame();pullWalkLog();renderWalkSummary();}
+  if(sec==='foot'){renderFootAssess();loadRehabFrame();pullWalkLog();pullRehabLog();renderFdSummary();renderWalkSummary();}
   if(sec==='connect')renderImportResult();
   if(sec==='smart')renderSmart();
   if(sec==='advisor')renderAdvisor();
@@ -1977,7 +1981,7 @@ function lsCloseTopOverlay(){
   for(let i=overlays.length-1;i>=0;i--){
     const el=overlays[i];
     if(el.style&&el.style.display&&el.style.display!=='none'){
-      if(el.id==='extRehab')el.remove(); else { el.style.display='none'; el.innerHTML=''; }
+      if(el.id==='extRehab')closeExtRehab(); else { el.style.display='none'; el.innerHTML=''; }
       return true;
     }
   }
@@ -3196,6 +3200,7 @@ function weeklyRecap(){
   rows.push(`<div class="recap-row"><span class="recap-ic">✅</span><div><b>任務打卡</b><div class="hint">本週 ${s.daysActive}/7 天有完成，平均完成率 ${s.rate}%</div></div></div>`);
   if(s.walk&&s.walk.week&&(s.walk.week.steps||s.walk.week.km))
     rows.push(`<div class="recap-row"><span class="recap-ic">👟</span><div><b>走路訓練</b><div class="hint">本週 ${s.walk.week.steps?s.walk.week.steps.toLocaleString()+' 步・':''}${(s.walk.week.km||0).toFixed(1)} 公里・${s.walk.week.sessions||0} 次；連續 ${s.walk.streak||0} 天</div></div></div>`);
+  const fd=fdStats(); if(fd.days)rows.push(`<div class="recap-row"><span class="recap-ic">🦶</span><div><b>垂足復健</b><div class="hint">連續 ${fd.streak} 天；近 7 天練了 ${fd.days} 天、共 ${fd.items} 項</div></div></div>`);
   if(s.sp&&s.sp.scoreDelta!==0)
     rows.push(`<div class="recap-row"><span class="recap-ic">${s.sp.scoreDelta>0?'🎉':'📊'}</span><div><b>健康分變化</b><div class="hint">${s.sp.scoreFrom}→${s.sp.scoreTo}（${s.sp.scoreDelta>0?'進步 '+s.sp.scoreDelta:'下降 '+Math.abs(s.sp.scoreDelta)} 分）</div></div></div>`);
   if(s.worse&&s.worse.length)
@@ -4312,6 +4317,7 @@ function buildDoctorSheet(){
   const abn=LAB_ORDER.filter(k=>L[k]!=null&&labFlag(k,L[k].v)!=='ok').map(k=>LAB_META[k].label+' '+L[k].v+LAB_META[k].unit+(labDateStr(L[k])?'（'+labDateStr(L[k])+'）':''));
   if(abn.length)sec.push({title:'近期異常檢驗（'+abn.length+' 項）',items:abn});
   { const an=ankleText(), p=painAvg(0,14), w=walkStats(), it=[]; if(an)it.push('腳踝背屈角度：'+an); if(p!=null)it.push('近兩週疼痛平均 '+p.toFixed(1)+'/10'); if(w.week.sessions)it.push('近 7 天走路 '+w.week.km.toFixed(1)+' 公里、'+w.week.sessions+' 次');
+    const fd=fdStats(); if(fd.days)it.push('近 7 天垂足復健 '+fd.days+' 天、'+fd.items+' 項');
     vitalsUnusual().forEach(u=>it.push(u.name+'近一週平均 '+u.avg+'，平常約 '+u.base)); if(it.length)sec.push({title:'居家紀錄',items:it}); }
   // 篩檢紀錄
   const fdoc=(typeof latestScreen==='function')?latestScreen('fobt'):null;
@@ -4468,7 +4474,7 @@ function buildHealthContext(){
   const goals=state.goals||{}, gtxt=Object.keys(goals).filter(k=>goals[k]!=null).map(k=>{const g=GOAL_DEFS.find(x=>x.k===k),c=goalCurrent(k);return g?g.label+' 目前'+(c==null?'無資料':c)+' / 目標'+(g.dir==='below'?'≤':'≥')+goals[k]:'';}).filter(Boolean).join('、');
   if(gtxt)P.push('【個人目標】'+gtxt);
   // 走路訓練（來自復健系統）
-  try{ const wk=walkStats(); if(wk.total&&wk.week.km>0)P.push('【走路訓練（近 7 天）】共 '+wk.week.km.toFixed(1)+' 公里、'+wk.week.minutes+' 分鐘、'+wk.week.sessions+' 次；今日 '+wk.today.km.toFixed(2)+' 公里；連續 '+wk.streak+' 天。'); }catch(e){}
+  try{ const wk=walkStats(); if(wk.total&&wk.week.km>0)P.push('【走路訓練（近 7 天）】共 '+wk.week.km.toFixed(1)+' 公里、'+wk.week.minutes+' 分鐘、'+wk.week.sessions+' 次；今日 '+wk.today.km.toFixed(2)+' 公里；連續 '+wk.streak+' 天。'); const fd=fdStats(); if(fd.days)P.push('【垂足復健（近 7 天）】練習 '+fd.days+' 天、'+fd.items+' 項。'); }catch(e){}
   if(state.checkins&&state.checkins.length){ const c=state.checkins[state.checkins.length-1]; if(c&&(c.pain!=null||c.energy!=null))P.push('【每日回報（復健系統）】最近一次 疼痛 '+(c.pain!=null?c.pain:'—')+'/10、精力 '+(c.energy!=null?c.energy:'—')+'/10。'); }
   try{ const cl=computeConditions().filter(x=>x.status!=='risk'); if(cl.length)P.push('【系統規則引擎辨識的可能狀況（非診斷）】\n'+cl.map(x=>x.name+'｜'+COND_STATUS[x.status].t+'｜依據：'+x.ev.slice(0,4).map(e=>e.t).join('；')).join('\n')); const sy=SYM_DEFS.concat(RED_FLAGS).filter(z=>symActive(z.k)).map(z=>z.label); if(sy.length)P.push('【近期自述症狀】'+sy.join('、')); }catch(e){}
   // 系統重點
@@ -7257,7 +7263,7 @@ function renderMedScore(){
     chk('labileINR','服用 warfarin 且 INR 不穩定')+`</div>`);
   el.innerHTML=cards.join('')+`<div class="foot" style="text-align:left;padding:0 4px;">📚 依據：Goff DC 2013 ACC/AHA、Lindström & Tuomilehto 2003 FINDRISC、Inker 2021 CKD-EPI、Sterling 2006 FIB-4、Bedogni 2006 FLI、NCEP ATP III、Simental-Mendía 2008 TyG、Lloyd-Jones 2022 AHA Life’s Essential 8、Lip 2010 CHA₂DS₂-VASc、Pisters 2010 HAS-BLED、Koh 2001 OSTA、Angulo 2007 NAFLD Fibrosis Score、Wai 2003 APRI、Woolcott & Bergman 2018 RFM、Nathan 2008 ADAG（eAG）、Payne 1973 校正鈣。此頁為衛教參考、非醫療診斷；請以醫師判讀為準。</div>`;
 }
-const APP_VERSION='2026.12.29-loop4';
+const APP_VERSION='2026.12.29-rehab';
 // 最簡易的雲端備份：叫出手機原生「分享」面板，讓使用者直接「儲存到雲端硬碟」（免任何設定、免 OAuth）；
 // 不支援分享（多為桌機）時自動退回下載檔案。本機資料照常保留，單機＋雲端共存。
 async function shareOrDownloadBackup(){
@@ -8023,7 +8029,7 @@ function agentCloud(){ const a=agentState(); return {snap:a.snap||{},msnap:a.msn
 function agentMerge(d){
   const byKey=(arr,keyf)=>{ const m={}; arr.forEach(x=>{ if(x)m[keyf(x)]=x; }); return Object.values(m); };
   ['dx','screen'].forEach(k=>{ if(Array.isArray(d[k]))state[k]=byKey([...(state[k]||[]),...d[k]],x=>x.id||JSON.stringify(x)).sort((a,b)=>new Date(a.date||0)-new Date(b.date||0)); });
-  ['walks','checkins'].forEach(k=>{ if(Array.isArray(d[k]))state[k]=byKey([...d[k],...(state[k]||[])],x=>x.date).sort((a,b)=>new Date(a.date)-new Date(b.date)); });
+  ['walks','checkins','rehabDays'].forEach(k=>{ if(Array.isArray(d[k]))state[k]=byKey([...d[k],...(state[k]||[])],x=>x.date).sort((a,b)=>new Date(a.date)-new Date(b.date)); });
   if(Array.isArray(d.symptoms))state.symptoms=byKey([...(state.symptoms||[]),...d.symptoms],x=>x.k+'|'+x.ts);
   const ts=q=>q&&q.ts?new Date(q.ts).getTime():0; if(d.phq2&&ts(d.phq2)>ts(state.phq2))state.phq2=d.phq2;
   if(d.agentLevel!=null&&state.settings&&state.settings.agentLevel==null)state.settings.agentLevel=d.agentLevel;
@@ -8283,6 +8289,7 @@ function init(){
   const hb=document.getElementById('hsBaseUrl'); if(hb)hb.textContent=location.origin+location.pathname+'#hs=';
   checkHealthSyncURL();   // 捷徑主動同步：處理 #hs= 網址參數
   window.addEventListener('message',onRehabMessage);   // 接收內嵌 rehab 走路訓練橋接
+  pullRehabLog();         // 垂足復健 5 步驟的打卡紀錄
   pullWalkLog();          // 補撈 rehab 先前寫入的走路／生理資料
   try{renderWalkSummary();}catch(e){}
   if(state._nhiPurged){const n=state._nhiPurged;delete state._nhiPurged;save();setTimeout(()=>{toast('已清除 '+n+' 筆舊的健保檢驗，請到「匯入串接」重新匯入一次');},400);}
@@ -8574,7 +8581,7 @@ function fbSyncNow(){
   if(!fbUser||!fbDb)return Promise.reject(new Error('未登入'));
   return fbDoc().set(fbClean({
     profile:state.profile||null, history:state.history||[], labs:state.labs||[], meds:state.meds||[], surgeries:state.surgeries||[], reports:state.reports||[], habits:state.habits||{}, customHabits:state.customHabits||[],
-    dx:state.dx||[], screen:state.screen||[], walks:(state.walks||[]).slice(-400), checkins:(state.checkins||[]).slice(-300), symptoms:state.symptoms||[], phq2:state.phq2||null, reminders:state.reminders||[], remGone:state.remGone||{}, agentLevel:agentLevel(), agent:agentCloud(),
+    dx:state.dx||[], screen:state.screen||[], walks:(state.walks||[]).slice(-400), checkins:(state.checkins||[]).slice(-300), rehabDays:(state.rehabDays||[]).slice(-400), symptoms:state.symptoms||[], phq2:state.phq2||null, reminders:state.reminders||[], remGone:state.remGone||{}, agentLevel:agentLevel(), agent:agentCloud(),
     updatedAt:new Date().toISOString()
   }),{merge:true});
 }
@@ -9078,6 +9085,98 @@ function footAssessHtml(r){
 }
 // rehab 復健系統：延遲載入 iframe（僅在開啟「走路訓練」分頁時才連網，維持本機優先）
 function loadRehabFrame(){ const f=document.getElementById('rehabFrame'); if(f&&!f.getAttribute('src')&&f.dataset.src){ f.src=f.dataset.src; } }
+
+/* ============ 垂足復健 5 步驟：讀取復健程式留在同一瀏覽器的打卡紀錄（rehabLog_v1，唯讀） ============ */
+// 只帶入日期、完成的訓練與疼痛分數；備註留在復健程式。復健程式有那一天就以它為準，沒有的日子保留先前帶入的紀錄。
+const FD_LOG_KEY='rehabLog_v1';
+function pullRehabLog(){
+  let log=null; try{ log=JSON.parse(localStorage.getItem(FD_LOG_KEY)||'null'); }catch(e){}
+  const days=log&&log.days; if(!days||typeof days!=='object')return 0;
+  const map={}; (state.rehabDays||[]).forEach(d=>{ if(d&&d.date)map[d.date]=d; });
+  let checks=state.checkins||[], n=0;
+  Object.keys(days).forEach(k=>{
+    const d=days[k]; if(!d||!/^\d{4}-\d{2}-\d{2}$/.test(k)||isNaN(new Date(k+'T12:00:00')))return;
+    const items=(Array.isArray(d.s)?d.s:[]).filter(x=>x&&x.n).map(x=>String(x.n).slice(0,30)).slice(0,60);
+    const pain=(d.pain!=null&&d.pain!==''&&+d.pain>=0&&+d.pain<=10)?+d.pain:null, old=map[k];
+    if(!old&&!items.length&&pain==null)return;
+    if(old&&old.pain===pain&&JSON.stringify(old.items)===JSON.stringify(items))return;
+    n++;
+    if(items.length||pain!=null)map[k]={date:k,items,pain}; else delete map[k];
+    if((old?old.pain:null)!==pain){
+      const at=new Date(k+'T12:00:00').toISOString();
+      checks=checks.filter(c=>!(c.source==='footdrop'&&dayOf(c.date)===k));
+      if(pain!=null)checks=checks.concat({date:at,pain,energy:null,source:'footdrop'});
+    }
+  });
+  if(!n)return 0;
+  state.rehabDays=Object.values(map).sort((a,b)=>a.date<b.date?-1:1).slice(-1000);
+  state.checkins=checks.sort((a,b)=>new Date(a.date)-new Date(b.date)).slice(-500);
+  save(); return n;
+}
+function fdStats(){
+  const by={}; (state.rehabDays||[]).forEach(d=>{ if(d.items&&d.items.length)by[d.date]=d; });
+  let days=0,items=0,streak=0; for(let i=0;i<7;i++){ const d=by[dayKeyAgo(i)]; if(d){days++;items+=d.items.length;} }
+  for(let i=by[todayKey()]?0:1;by[dayKeyAgo(i)];i++)streak++;   // 今天還沒練就從昨天起算，與復健程式一致
+  const ym=todayKey().slice(0,8);
+  return {days,items,streak,month:Object.keys(by).filter(k=>k.startsWith(ym)).length,today:(by[todayKey()]||{items:[]}).items.length,total:Object.keys(by).length};
+}
+function renderFdSummary(){
+  const el=document.getElementById('fdSummary'); if(!el)return;
+  const s=fdStats(), rows=(state.rehabDays||[]).slice(-5).reverse(), has=rows.length>0;
+  const tile=(v,l)=>`<div style="flex:1;text-align:center;background:var(--g100,#f1f5f9);border-radius:12px;padding:10px 4px;"><div style="font-size:1.35rem;font-weight:800;color:var(--pri);line-height:1.2;">${v}</div><div class="hint">${l}</div></div>`;
+  el.innerHTML=(has?`<div style="display:flex;gap:8px;margin-bottom:10px;">${tile(s.streak,'連續天數')}${tile(s.days,'近 7 天練了')}${tile(s.month,'本月天數')}</div>`
+      :'<div style="font-size:.9rem;line-height:1.7;margin-bottom:10px;">從這裡開始練，完成的訓練和疼痛分數會自動帶進來。</div>')+
+    '<button class="btn bp" style="width:100%;min-height:48px;" onclick="openExtRehab()">▶ 開始垂足復健</button>'+
+    (has?`<details style="margin-top:10px;"><summary style="cursor:pointer;min-height:40px;line-height:40px;">最近紀錄</summary>${rows.map(d=>`<div style="padding:8px 0;border-top:1px solid var(--g200);font-size:.84rem;line-height:1.6;"><b>${esc(d.date.slice(5).replace('-','/'))}</b>${d.pain!=null?'　疼痛 '+d.pain+'/10':''}<br>${esc((d.items||[]).join('、')||'沒有訓練')}</div>`).join('')}</details>`:'')+
+    `<details style="margin-top:4px;"><summary style="cursor:pointer;min-height:40px;line-height:40px;">帶入 Safari 裡的舊紀錄</summary>
+      <div class="hint" style="line-height:1.8;margin-bottom:8px;">主畫面的 App 讀不到 Safari 裡的紀錄，所以要搬一次：<br>1. 在 Safari 開復健程式，進入「復健打卡」<br>2. 到最下方按「傳到 LifeSpan」<br>3. 回到這裡按「貼上紀錄」<br>之後從上方按鈕開始練，就會自動帶入。</div>
+      <button class="btn bp" style="min-height:44px;" onclick="pasteRehabLog()">📋 貼上紀錄</button>
+      <button class="btn bg" style="min-height:44px;" onclick="document.getElementById('fdFile').click()">選擇 CSV 檔</button>
+      <input type="file" id="fdFile" accept=".csv,text/csv,text/plain" style="display:none" onchange="fileRehabLog(this)">
+      <textarea id="fdPaste" placeholder="如果沒有自動貼上，請長按這裡貼上" oninput="importRehabText(this.value)" style="width:100%;min-height:64px;margin-top:8px;border:1px solid var(--g300,#cbd5e1);border-radius:10px;padding:10px;font-size:16px;"></textarea></details>`+
+    '<div class="hint" style="margin-top:8px;line-height:1.6;">動作請依治療師指示。腳底有腫塊、傷口或感覺變差時，前腳掌受壓的動作先問過治療師。</div>';
+}
+// iPhone 主畫面 App 與 Safari 的儲存空間分開，讀不到對方的紀錄：用複製／貼上（或 CSV）搬過來。
+// 併入復健程式自己的紀錄（只新增、不覆蓋），這樣從 LifeSpan 開啟時連續天數也會接續。
+function parseRehabText(txt){
+  txt=String(txt||'').replace(/^\ufeff/,'').trim(); const out={};
+  const okDay=k=>/^\d{4}-\d{2}-\d{2}$/.test(k)&&!isNaN(new Date(k+'T12:00:00'))&&k<=todayKey();
+  const pain=v=>(v!==''&&v!=null&&+v>=0&&+v<=10)?+v:null;
+  if(txt.startsWith('LIFESPAN-REHAB1:')){
+    let d; try{ d=JSON.parse(txt.slice(16)); }catch(e){ return null; }
+    Object.keys(d&&d.days||{}).forEach(k=>{ const x=d.days[k]; if(!okDay(k)||!x)return;
+      out[k]={s:(Array.isArray(x.s)?x.s:[]).filter(e=>e&&e.n&&+e.t>0).map(e=>({t:+e.t,n:String(e.n).slice(0,30)})),pain:pain(x.pain),note:String(x.note||'').slice(0,2000)}; });
+  }else if(/^日期,時間,訓練項目,疼痛/.test(txt)){
+    const rows=[]; let row=[],c='',q=false;   // 備註可能含逗號與換行，逐字解析
+    for(let i=0;i<txt.length;i++){ const h=txt[i]; if(q){ if(h==='"'){ if(txt[i+1]==='"'){c+='"';i++;}else q=false; }else c+=h; } else if(h==='"')q=true; else if(h===','){row.push(c);c='';} else if(h==='\n'){row.push(c);rows.push(row);row=[];c='';} else if(h!=='\r')c+=h; }
+    row.push(c); rows.push(row);
+    rows.slice(1).forEach(w=>{ const k=w[0]; if(!okDay(k))return; const x=out[k]=out[k]||{s:[],pain:null,note:''};
+      const t=new Date(k+'T'+(w[1]||'12:00')+':00').getTime(); if(w[2]&&!isNaN(t))x.s.push({t,n:w[2].slice(0,30)});
+      if(pain(w[3])!=null)x.pain=pain(w[3]); if(w[4])x.note=w[4]; });
+  }else return null;
+  return Object.keys(out).length?out:null;
+}
+function importRehabText(txt){
+  if(!String(txt||'').trim())return 0;
+  const inc=parseRehabText(txt); if(!inc){ toast('這不是復健打卡紀錄。請在復健程式按「傳到 LifeSpan」後再貼上',5000); return 0; }
+  let log=null; try{ log=JSON.parse(localStorage.getItem(FD_LOG_KEY)||'null'); }catch(e){}
+  if(!log||!log.days||typeof log.days!=='object')log={days:{}};
+  const key=e=>Math.floor(e.t/60000)+'|'+e.n;
+  Object.keys(inc).forEach(k=>{ const a=inc[k], b=log.days[k]&&typeof log.days[k]==='object'?log.days[k]:{s:[],pain:null,note:''}; if(!Array.isArray(b.s))b.s=[];
+    const had=new Set(b.s.filter(Boolean).map(key)); a.s.forEach(e=>{ if(!had.has(key(e)))b.s.push(e); }); b.s.sort((x,y)=>x.t-y.t);
+    if(b.pain==null)b.pain=a.pain; if(!b.note)b.note=a.note||''; log.days[k]=b; });
+  try{ localStorage.setItem(FD_LOG_KEY,JSON.stringify(log)); }catch(e){ toast('⚠️ 手機儲存空間不足，紀錄沒有帶入',5000); return 0; }
+  const n=pullRehabLog(), s=fdStats(); renderFdSummary();
+  toast(n?`✅ 已帶入 ${n} 天。連續 ${s.streak} 天，本月 ${s.month} 天`:'這些紀錄之前已經帶入了',5000); return n;
+}
+async function pasteRehabLog(){
+  let t=''; try{ t=await navigator.clipboard.readText(); }catch(e){}
+  if(t.trim())importRehabText(t); else { const x=document.getElementById('fdPaste'); if(x)x.focus(); toast('請長按下方欄位，選「貼上」',4000); }
+}
+async function fileRehabLog(inp){ const f=inp.files&&inp.files[0]; if(f)importRehabText(await f.text()); inp.value=''; }
+function syncRehabLog(){ const n=pullRehabLog(); if(n){ try{renderFdSummary();}catch(e){} } return n; }
+window.addEventListener('storage',e=>{ if(e.key===FD_LOG_KEY)syncRehabLog(); });
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden)syncRehabLog(); });
 
 /* ============ 走路訓練資料庫（來自內嵌 rehab 系統的橋接） ============ */
 // rehab 與本 App 同源（皆在 cyysongyy.github.io），故走 postMessage（即時）＋共用 localStorage（fallback）。
@@ -10202,20 +10301,25 @@ function render(){
 }
 
 const EXT_REHAB_URL='https://cyysongyy.github.io/5-steps-rehab-for-footdrop/';
+let _extRehabToday=0;
 function openExtRehab(){
+  _extRehabToday=fdStats().today;
   let m=document.getElementById('extRehab');
   if(!m){m=document.createElement('div');m.id='extRehab';document.body.appendChild(m);}
   m.style.cssText='position:fixed;inset:0;z-index:9999;background:#fff;display:flex;flex-direction:column;';
-  const off=!navigator.onLine;
-  m.innerHTML=`<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--pri,#0d9488);color:#fff;flex-shrink:0;">
+  m.innerHTML=`<div style="display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;background:var(--pri,#0d9488);color:#fff;flex-shrink:0;">
       <button onclick="closeExtRehab()" style="background:rgba(255,255,255,.25);border:none;color:#fff;padding:7px 14px;border-radius:8px;font-size:.9rem;cursor:pointer;">‹ 返回</button>
       <div style="flex:1;font-weight:700;font-size:1rem;">5 步驟垂足復健</div>
-      <a href="${EXT_REHAB_URL}" target="_blank" rel="noopener" style="color:#fff;font-size:.8rem;">新分頁開啟 ↗</a>
-    </div>`+
-    (off?`<div style="flex:1;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;color:var(--g600);">📴 這個復健教學頁需要連線才能載入。<br>請連上網路後再開啟，或按上方「新分頁開啟」。</div>`
-        :`<iframe src="${EXT_REHAB_URL}" style="flex:1;border:0;width:100%;" allow="fullscreen"></iframe>`);
+      ${navigator.standalone?'':`<a href="${EXT_REHAB_URL}" target="_blank" rel="noopener" style="color:#fff;font-size:.8rem;">新分頁開啟 ↗</a>`}
+    </div>${navigator.onLine?'':'<div style="padding:8px 12px;background:#fef3c7;color:#92400e;font-size:.84rem;">📴 目前離線。之前開過這個復健程式才載得出來。</div>'}
+    <iframe title="5 步驟垂足復健" src="${EXT_REHAB_URL}" style="flex:1;border:0;width:100%;" allow="fullscreen; screen-wake-lock; autoplay; clipboard-write"></iframe>`;
 }
-function closeExtRehab(){const m=document.getElementById('extRehab');if(m)m.remove();}
+function closeExtRehab(){
+  const m=document.getElementById('extRehab'); if(!m)return;
+  m.remove(); try{window.speechSynthesis&&window.speechSynthesis.cancel();}catch(e){}
+  syncRehabLog(); renderFdSummary();
+  const n=fdStats().today; if(n>_extRehabToday)toast('✅ 今天的垂足復健已帶入，共 '+n+' 項',4000);
+}
 function homeHTML(){
   return `<div class="home">
     <div class="home-hdr">

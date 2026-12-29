@@ -242,6 +242,7 @@
 - `symptoms[]`：自述症狀 `{k, ts}`；一般症狀 30 天內有效，紅旗症狀（`rf_*`）3 天內有效。建議後端表：`symptom_reports`。
 - `checkins[]`：每日回報另可含 `ankleA`／`ankleP`（主動／被動腳踝背屈角度，度，往上為正）。
 - `result.model`：評分公式版本；與程式的 `SCORE_MODEL` 不同時，開啟會自動重算。
+- `rehabDays[]`：垂足復健 5 步驟每日紀錄 `{date(YYYY-MM-DD), items[訓練名稱], pain(0–10|null)}`，讀自同源復健程式的 `rehabLog_v1`；疼痛另寫入 `checkins[]`（`source:'footdrop'`）。
 - `phq2`：`{a, b, ts}`，各 0–3 分（近兩週 PHQ-2 兩題）。
 - `agent{}`：代理人狀態 `{sig, lastRun, snap{condId:{st,conf,name}}, msnap{metric:{v,t,f}}, asked{symKey:ms}, log[≤80], unseen, aiText, aiTs, declined{autoSig:ms}, week}`。`declined` 為使用者撤銷過的自動提醒（180 天內不再重排）。`snap`／`msnap` 為上次巡檢快照，用於偵測「新匯入後變差」；`log[]` 事件型別：`worse|better|new|up|clear|sched|baseline`。多為可重算的衍生資料，移轉時可選擇不入庫。
 - `settings.agentLevel`：0 觀察／1 建議／2 自動（預設 2）。
