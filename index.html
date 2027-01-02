@@ -1096,6 +1096,21 @@ button:focus-visible,a:focus-visible,summary:focus-visible,[tabindex]:focus-visi
   </div>
 </div>
 
+<!-- ========== EYE CARE ========== -->
+<div class="sec" id="sec-eye">
+  <div class="row-btn" style="margin-bottom:8px;"><button class="btn bg" style="font-size:.8rem;" onclick="go('daily')">‹ 日常</button></div>
+  <div class="card"><div class="ct">👁️ 眼睛護理</div><div id="eyePlan"></div></div>
+  <div class="card">
+    <details><summary style="cursor:pointer;min-height:40px;line-height:40px;font-weight:700;">💨 迎風、冷氣房與看螢幕時</summary>
+      <ul style="padding-left:20px;line-height:1.9;font-size:.9rem;"><li>迎風時戴包覆式眼鏡，出門前可先點人工淚液。</li><li>冷氣和風扇不要直吹臉。</li><li>看螢幕時多休息，眨眼要完整閉合。</li><li>人工淚液一天用超過 4 次，選不含防腐劑的。</li><li>眼睛不舒服時，先不戴隱形眼鏡，也不畫眼線和睫毛膏。</li></ul></details>
+  </div>
+  <div class="card" style="border-left:4px solid var(--err);">
+    <div class="ct">🚨 什麼時候看眼科</div>
+    <div style="font-size:.9rem;line-height:1.9;"><b>盡快，最好當天：</b>明顯疼痛、怕光、視力變差或模糊、眼睛很紅，或眼皮腫脹發熱。<br><b>安排門診：</b>黃綠色分泌物、反覆長針眼，或照做 2～4 週沒有改善。</div>
+    <div class="hint" style="margin-top:8px;line-height:1.6;">這是一般衛教，不是診斷，不能取代眼科檢查。步驟參考英國 NHS 的<a class="link" href="https://www.nhs.uk/conditions/blepharitis/" target="_blank" rel="noopener">眼瞼護理說明</a>。</div>
+  </div>
+</div>
+
 <!-- ========== REMINDERS ========== -->
 <div class="sec" id="sec-remind">
   <div class="row-btn" style="margin-bottom:8px;"><button class="btn bg" style="font-size:.8rem;" onclick="go('daily')">‹ 日常</button></div>
@@ -1931,7 +1946,7 @@ function go(sec){
     trend:'📈 趨勢追蹤',connect:'🔗 匯入串接',
     assess:'📝 健康評估',risk:'🔬 風險預測',medscore:'🩺 醫療級評估',smart:'🚨 智慧預警',
     report:'📋 綜合報告',advice:'💡 建議 & AI',advisor:'🧭 健康顧問',
-    remind:'⏰ 提醒',habit:'✅ 每日習慣',agent:'🧬 健康狀況辨識',search:'🔍 搜尋'};
+    remind:'⏰ 提醒',habit:'✅ 每日習慣',eye:'👁️ 眼睛護理',agent:'🧬 健康狀況辨識',search:'🔍 搜尋'};
   if(nc){ if(cur)nc.textContent=cur.textContent; else if(SUBT[sec])nc.textContent=SUBT[sec]; }
   closeNav();
   window.scrollTo(0,0);
@@ -1945,6 +1960,7 @@ function go(sec){
   if(sec==='reports')renderReports();
   if(sec==='report')renderReport();
   if(sec==='habit')renderHabits();
+  if(sec==='eye')renderEye(); else eyeStop();
   if(sec==='remind')renderRemind();
   if(sec==='dash')renderDash();
   if(sec==='risk')renderRisk();
@@ -2092,7 +2108,8 @@ function renderDailyHub(){
   const n=a=>Array.isArray(a)?a.length:0;
   hubCards('dailyHub',[
     {sec:'remind',icon:'⏰',title:'提醒',sub:'用藥／回診／復健／量測提醒',tag:`<span class="hint">${n(state.reminders)} 項</span>`},
-    {sec:'habit',icon:'✅',title:'每日習慣',sub:'喝水、運動、蔬果、睡眠…打卡追蹤'}
+    {sec:'habit',icon:'✅',title:'每日習慣',sub:'喝水、運動、蔬果、睡眠…打卡追蹤'},
+    {sec:'eye',icon:'👁️',title:'眼睛護理',sub:'熱敷、按摩、清潔，語音帶著做'}
   ]);
 }
 
@@ -4600,6 +4617,42 @@ function buildTimeline(){
   (state.labs||[]).forEach(e=>{const ks=Object.keys(e.values||{});const abn=ks.filter(k=>labFlag(k,e.values[k])!=='ok').length;ev.push({t:new Date(e.date).getTime(),date:e.date,icon:e.source==='pdf'?'📄':e.source==='image'?'📷':'🧪',text:`檢驗（${SRC_LABEL[e.source]||e.source||'—'}）：${ks.length} 項`+(abn?`，<span style="color:var(--err);">${abn} 項異常</span>`:'')});});
   ev.sort((a,b)=>b.t-a.t);
   return ev.slice(0,50);
+}
+/* ---- 眼睛護理：熱敷 → 按摩 → 清潔（打卡存在 habits[日期].eyecare，不算進首頁 7 項任務） ---- */
+const EYE_STEPS=[
+  {icon:'♨️',name:'熱敷',sec:300,text:'閉上眼睛，敷上溫熱的眼罩或毛巾。溫熱就好，不要燙。',how:'閉眼敷 5～10 分鐘，涼了就再加溫。'},
+  {icon:'👆',name:'按摩',sec:30,text:'輕輕按摩眼皮。上眼皮往下，下眼皮往上，推向睫毛。不要壓眼球。',how:'熱敷後馬上做，約 30 秒。上眼皮往下、下眼皮往上，輕推向睫毛，不要壓眼球。'},
+  {icon:'🧼',name:'清潔',sec:0,text:'用眼瞼清潔棉片，輕輕擦睫毛根部。黏住的分泌物先溫敷軟化，不要硬撕。',how:'用眼瞼專用清潔棉片輕擦睫毛根部。黏住時先溫敷軟化，不要硬撕。'}];
+let _eye=null,_eyeLock=null;   // {i,end,timer}
+function eyeDays(){ return Object.keys(state.habits||{}).filter(k=>state.habits[k]&&state.habits[k].eyecare&&k>=dayKeyAgo(60)).sort(); }
+function renderEye(){
+  const el=document.getElementById('eyePlan'); if(!el)return;
+  if(_eye){ const x=EYE_STEPS[_eye.i], left=x.sec?Math.max(0,Math.ceil((_eye.end-Date.now())/1000)):0;
+    el.innerHTML=`<div style="text-align:center;padding:8px 0;"><div class="hint">第 ${_eye.i+1} 步，共 ${EYE_STEPS.length} 步</div><div style="font-size:2.4rem;">${x.icon}</div><div style="font-size:1.2rem;font-weight:800;">${x.name}</div>
+      ${x.sec?`<div id="eyeLeft" style="font-size:2.2rem;font-weight:800;color:var(--pri);">${eyeClock(left)}</div>`:''}<div style="font-size:.92rem;line-height:1.7;margin:8px 0 14px;">${x.text}</div>
+      <button class="btn bp" style="width:100%;min-height:48px;" onclick="eyeNext()">${_eye.i===EYE_STEPS.length-1?'✓ 完成':x.sec?'提早進入下一步':'下一步'}</button>
+      <button class="btn bg" style="width:100%;min-height:44px;margin-top:8px;" onclick="eyeStop();renderEye()">停止</button></div>`; return; }
+  const days=eyeDays(), done=!!((state.habits||{})[todayKey()]||{}).eyecare, n=days.length?Math.round((new Date(todayKey()+'T12:00:00')-new Date(days[0]+'T12:00:00'))/864e5)+1:0;
+  el.innerHTML=(n?`<div style="font-size:.9rem;line-height:1.7;margin-bottom:10px;">${done?'✅ 今天已完成。':''}近 60 天做了 <b>${days.length}</b> 天</div>`:'<div style="font-size:.9rem;line-height:1.7;margin-bottom:10px;">每天 1～2 次，先試 2～4 週。</div>')+
+    (n>14?'<div style="background:#fef3c7;color:#92400e;border-radius:10px;padding:10px 12px;font-size:.88rem;line-height:1.6;margin-bottom:10px;">從開始到現在已超過 2 週。如果沒有改善，請安排眼科檢查。</div>':'')+
+    `<button class="btn bp" style="width:100%;min-height:48px;" onclick="eyeStart()">▶ ${done?'再做一次':'開始，約 6 分鐘'}</button>`+
+    EYE_STEPS.map((x,i)=>`<div style="display:flex;gap:10px;padding:10px 0;${i?'border-top:1px solid var(--g200);':''}"><div style="font-size:1.4rem;">${x.icon}</div><div style="flex:1;font-size:.9rem;line-height:1.7;"><b>${i+1}. ${x.name}</b><br>${x.how}</div></div>`).join('')+
+    `<button class="btn bg" style="width:100%;min-height:44px;" onclick="eyeMark(${!done})">${done?'取消今天的打卡':'已經自己做完了，直接打卡'}</button>`;
+}
+function eyeClock(t){ return Math.floor(t/60)+':'+String(t%60).padStart(2,'0'); }
+function eyeStart(){ eyeStop(); beep(1); eyeGo(0); try{ if(navigator.wakeLock)navigator.wakeLock.request('screen').then(l=>{ if(_eye)_eyeLock=l; else l.release(); }).catch(()=>{}); }catch(e){} }
+function eyeGo(i){
+  if(_eye)clearInterval(_eye.timer);
+  const x=EYE_STEPS[i]; _eye={i,end:Date.now()+x.sec*1000,timer:0}; renderEye(); speakText(x.name+'。'+x.text);
+  // 用結束時間計算，螢幕關掉再回來也不會算錯
+  if(x.sec)_eye.timer=setInterval(()=>{ if(!_eye)return; const left=Math.ceil((_eye.end-Date.now())/1000); if(left<=0){ beep(2); eyeNext(); return; } const t=document.getElementById('eyeLeft'); if(t)t.textContent=eyeClock(left); },500);
+}
+function eyeNext(){ if(!_eye)return; if(_eye.i<EYE_STEPS.length-1){ eyeGo(_eye.i+1); return; } eyeStop(); eyeMark(true); }
+function eyeStop(){ if(!_eye)return; clearInterval(_eye.timer); _eye=null; stopSpeak(); if(_eyeLock){ try{_eyeLock.release();}catch(e){} _eyeLock=null; } }
+function eyeMark(on){
+  const k=todayKey(); state.habits=state.habits||{}; state.habits[k]=state.habits[k]||{}; state.habits[k].eyecare=!!on;
+  save(); if(state.settings.autosync&&fbUser)fbSyncNow().catch(()=>{});
+  renderEye(); toast(on?'✅ 今天的眼睛護理完成了':'已取消今天的打卡');
 }
 /* ---- 自訂習慣（因果閉環：建議→習慣） ---- */
 function addCustomHabit(name,icon){
@@ -7257,7 +7310,7 @@ function renderMedScore(){
     chk('labileINR','服用 warfarin 且 INR 不穩定')+`</div>`);
   el.innerHTML=cards.join('')+`<div class="foot" style="text-align:left;padding:0 4px;">📚 依據：Goff DC 2013 ACC/AHA、Lindström & Tuomilehto 2003 FINDRISC、Inker 2021 CKD-EPI、Sterling 2006 FIB-4、Bedogni 2006 FLI、NCEP ATP III、Simental-Mendía 2008 TyG、Lloyd-Jones 2022 AHA Life’s Essential 8、Lip 2010 CHA₂DS₂-VASc、Pisters 2010 HAS-BLED、Koh 2001 OSTA、Angulo 2007 NAFLD Fibrosis Score、Wai 2003 APRI、Woolcott & Bergman 2018 RFM、Nathan 2008 ADAG（eAG）、Payne 1973 校正鈣。此頁為衛教參考、非醫療診斷；請以醫師判讀為準。</div>`;
 }
-const APP_VERSION='2026.12.29-loop4';
+const APP_VERSION='2027.01.02-eye';
 // 最簡易的雲端備份：叫出手機原生「分享」面板，讓使用者直接「儲存到雲端硬碟」（免任何設定、免 OAuth）；
 // 不支援分享（多為桌機）時自動退回下載檔案。本機資料照常保留，單機＋雲端共存。
 async function shareOrDownloadBackup(){
